@@ -1,4 +1,4 @@
-// sidepanel/sidepanel.js — Side Panel logic
+// sidepanel/sidepanel.js — 侧边栏逻辑
 
 const STATUS_ICONS = {
   pending: '',
@@ -840,7 +840,7 @@ function persistPhoneVerificationSectionExpanded(expanded) {
       window.localStorage?.removeItem(PHONE_VERIFICATION_SECTION_EXPANDED_STORAGE_KEY);
     }
   } catch (err) {
-    // Ignore storage errors; the current in-memory state is enough for this session.
+    // 忽略存储异常：当前会话以内存态为准，功能仍可继续。
   }
 }
 
@@ -1721,7 +1721,7 @@ const IP_PROXY_SERVICE_LOGIN_CONFIGS = {
 };
 
 // ============================================================
-// Toast Notifications
+// Toast 通知
 // ============================================================
 
 const toastContainer = document.getElementById('toast-container');
@@ -5942,9 +5942,9 @@ function collectHeroSmsPriceEntriesForPreview(payload, entries = []) {
   pushTierMapEntries(payload.freePriceMap);
   pushTierMapEntries(payload.priceMap);
 
-  // Some HeroSMS payloads encode tiers as object keys, e.g.:
+  // 某些 HeroSMS 响应会把价格档位编码在对象 key 中，例如：
   // { "0.05": { count: 0 }, "0.35": { count: 12 } }
-  // Parse those keyed tiers as well, so preview does not miss higher-price stock.
+  // 同时解析 key 形式档位，避免预览漏掉高价库存。
   Object.entries(payload).forEach(([key, value]) => {
     const keyedPrice = normalizeHeroSmsPriceForPreview(key);
     if (keyedPrice === null) {
@@ -5968,9 +5968,9 @@ function collectHeroSmsPriceEntriesForPreview(payload, entries = []) {
       const looksLikeCountryOrServiceKey = /^[0-9]{1,4}$/.test(trimmedKey);
       const looksLikeDecimalPriceKey = /^-?\d+[.,]\d+$/.test(trimmedKey)
         || /^[^\d-]*-?\d+[.,]\d+[^\d]*$/.test(trimmedKey);
-      // Guard against country/service IDs encoded as numeric keys (e.g. "52", "16").
-      // For numeric keys we require explicit stock fields, while decimal price keys can
-      // still be consumed even when the provider only returns a scalar quantity.
+      // 防止国家/服务 ID 以数字 key 编码（如 "52"、"16"）时被误判。
+      // 数字 key 需有明确库存字段；小数价格 key 则可在无库存字段时
+      // 即使 provider 仅返回标量数量，也允许继续消费。
       if (looksLikeCountryOrServiceKey && !looksLikeDecimalPriceKey) {
         return;
       }
@@ -6475,7 +6475,7 @@ function setHeroSmsCountryMenuOpen(open) {
     if (nextOpen) {
       const searchInput = heroSmsCountryMenu.querySelector('.hero-sms-country-menu-search-input');
       if (searchInput) {
-        // Always reset previous keyword on open to avoid accidental "empty list" state.
+        // 打开时重置上次关键字，避免误进入“空列表”状态。
         heroSmsCountryMenuSearchKeyword = '';
         searchInput.value = '';
         applyHeroSmsCountryMenuFilter('');
@@ -8327,7 +8327,7 @@ async function previewHeroSmsPriceTiers() {
 
         await fetchPriceAction('getPricesExtended');
         await fetchPriceAction('getPrices');
-        // Additional visibility probe: some regions expose richer tier maps on getPricesForVerification.
+        // 额外可见性探测：部分地区会在 getPricesForVerification 返回更完整档位。
         await fetchPriceAction('getPricesForVerification');
         const [topCountriesPayload, verificationPayload] = await Promise.all([
           fetchTopCountriesPayload(),
@@ -10533,7 +10533,7 @@ function syncStepDefinitionsFromUiState(stateOverrides = {}) {
 }
 
 // ============================================================
-// State Restore on load
+// 加载时恢复状态
 // ============================================================
 
 function applySettingsState(state) {
@@ -13077,7 +13077,7 @@ function updatePanelModeUI() {
 }
 
 // ============================================================
-// UI Updates
+// UI 更新
 // ============================================================
 
 function updateNodeUI(nodeId, status) {
@@ -14170,7 +14170,7 @@ async function handleSkipStep(step) {
 }
 
 // ============================================================
-// Button Handlers
+// 按钮事件处理
 // ============================================================
 
 stepsList?.addEventListener('click', async (event) => {
@@ -14566,7 +14566,7 @@ async function startAutoRunFromCurrentSettings() {
   return true;
 }
 
-// Auto Run
+// 自动运行
 btnAutoRun.addEventListener('click', async () => {
   try {
     await startAutoRunFromCurrentSettings();
@@ -14622,7 +14622,7 @@ btnAutoCancelSchedule?.addEventListener('click', async () => {
   }
 });
 
-// Reset
+// 重置
 btnReset.addEventListener('click', async () => {
   const confirmed = await openConfirmModal({
     title: '重置流程',
@@ -14687,12 +14687,12 @@ btnReset.addEventListener('click', async () => {
   }
 });
 
-// Clear log
+// 清空日志
 btnClearLog.addEventListener('click', () => {
   logArea.innerHTML = '';
 });
 
-// Save settings on change
+// 配置变更时保存
 inputEmail.addEventListener('change', async () => {
   if (selectMailProvider.value === 'hotmail-api' || isLuckmailProvider()) {
     return;
@@ -16758,7 +16758,7 @@ btnPhoneSmsProviderOrderReset?.addEventListener('click', () => {
 });
 
 // ============================================================
-// Listen for Background broadcasts
+// 监听 Background 广播
 // ============================================================
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -16828,7 +16828,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     }
 
     case 'AUTO_RUN_RESET': {
-      // Full UI reset for next run
+      // 为下一轮运行执行完整 UI 重置
       syncLatestState({
         oauthUrl: null,
         localhostUrl: null,
@@ -16894,8 +16894,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const shouldDeferDataUpdatedUiApply = settingsSaveInFlight
         && isEditableElementInSettingsCard(activeSettingsEditor);
       if (shouldDeferDataUpdatedUiApply) {
-        // Avoid overwriting the focused editor while the current save request
-        // is still in flight; otherwise typing can be interrupted by DATA_UPDATED.
+        // 当前保存请求未完成时，避免覆盖正在聚焦的输入框
+        // 否则 DATA_UPDATED 可能打断用户输入。
         if (message.payload.operationDelayEnabled !== undefined && typeof applyOperationDelayState === 'function') {
           applyOperationDelayState(message.payload);
         }
@@ -17626,7 +17626,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ============================================================
-// Theme Toggle
+// 主题切换
 // ============================================================
 
 const btnTheme = document.getElementById('btn-theme');
@@ -17715,7 +17715,7 @@ document.addEventListener('scroll', () => {
 }, true);
 
 // ============================================================
-// Init
+// 初始化
 // ============================================================
 
 initializeManualStepActions();

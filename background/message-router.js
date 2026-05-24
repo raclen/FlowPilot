@@ -1,4 +1,5 @@
 (function attachBackgroundMessageRouter(root, factory) {
+  // 通过 IIFE + 挂载到全局对象，兼容 service worker / window / tests 多运行环境。
   root.MultiPageBackgroundMessageRouter = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundMessageRouterModule() {
   /**
@@ -7,6 +8,7 @@
    * surface while keeping business logic in helper modules.
    */
   function createMessageRouter(deps = {}) {
+    // 这里使用“依赖注入”而不是直接 import：方便单测替换依赖，也方便按需裁剪能力。
     const {
       addLog,
       appendAccountRunRecord,
@@ -63,6 +65,7 @@
       getLastStepIdForState,
       normalizeSignupMethod = (value = '') => String(value || '').trim().toLowerCase() === 'phone' ? 'phone' : 'email',
       canUsePhoneSignup = (state = {}) => {
+        // 能力注册中心是可选模块：存在时走统一能力判断，不存在时走本地兜底规则。
         const rootScope = typeof self !== 'undefined' ? self : globalThis;
         const capabilityRegistry = rootScope.MultiPageFlowCapabilities?.createFlowCapabilityRegistry?.({
           defaultFlowId: 'openai',
@@ -75,6 +78,7 @@
           && !Boolean(state?.accountContributionEnabled);
       },
       resolveSignupMethod = (state = {}) => {
+        // 先归一化用户配置，再结合“当前 flow 的能力约束”得到最终方法，避免非法组合穿透到执行层。
         const method = normalizeSignupMethod(state?.signupMethod);
         const rootScope = typeof self !== 'undefined' ? self : globalThis;
         const capabilityRegistry = rootScope.MultiPageFlowCapabilities?.createFlowCapabilityRegistry?.({
@@ -86,6 +90,7 @@
         return method === 'phone' && canUsePhoneSignup(state) ? 'phone' : 'email';
       },
       validateAutoRunStart = (state = {}, options = {}) => {
+        // 启动前置校验集中在这里：把“能不能跑”与“怎么跑”分离，减少执行过程中的分支复杂度。
         const validationState = options?.state || state;
         const rootScope = typeof self !== 'undefined' ? self : globalThis;
         const capabilityRegistry = rootScope.MultiPageFlowCapabilities?.createFlowCapabilityRegistry?.({
@@ -102,6 +107,7 @@
         });
       },
       validateModeSwitch = (state = {}, options = {}) => {
+        // 切换模式时除了校验，还会返回规范化后的更新对象，避免 UI 与后台各自重复修正规则。
         const validationState = options?.state || state;
         const rootScope = typeof self !== 'undefined' ? self : globalThis;
         const capabilityRegistry = rootScope.MultiPageFlowCapabilities?.createFlowCapabilityRegistry?.({

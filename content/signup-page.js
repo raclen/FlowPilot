@@ -1,12 +1,30 @@
-// content/signup-page.js — Content script for ChatGPT signup entry + OpenAI auth pages
-// Injected on: auth0.openai.com, auth.openai.com, accounts.openai.com
-// Dynamically injected on: chatgpt.com
+// content/signup-page.js — ChatGPT 注册入口与 OpenAI 认证页内容脚本
+// 注入站点：auth0.openai.com、auth.openai.com、accounts.openai.com
+// 动态注入站点：chatgpt.com
 
 console.log('[MultiPage:signup-page] Content script loaded on', location.href);
-
 const SIGNUP_PAGE_LISTENER_SENTINEL = 'data-multipage-signup-page-listener';
 
+// 启动入口与调用链总览（先看这里）：
+// 1) 文件被注入后立即执行，先设置监听哨兵（SIGNUP_PAGE_LISTENER_SENTINEL）。
+// 2) 注册 chrome.runtime.onMessage 监听，作为本文件“统一入口”。
+// 3) 收到消息后进入 handleCommand(message) 做总分发。
+// 4) handleCommand 按 message.type 分流：
+//    - EXECUTE_NODE -> SIGNUP_PAGE_NODE_HANDLERS[nodeId] -> 具体步骤函数
+//    - FILL_CODE -> fillVerificationCode(step, payload)
+//    - STEP8_FIND_AND_CLICK -> step8_findAndClick(payload)
+//    - 其余 ENSURE/RECOVER/PHONE 指令 -> 对应 helper/步骤函数
+// 5) 关键步骤函数链路：
+//    - step2_clickRegister -> fillSignupEmailAndContinue / submitSignupPhoneNumberAndContinue
+//    - step3_fillEmailPassword -> ensureSignupPasswordPageReady -> 填写并提交密码
+//    - fillVerificationCode -> 输入验证码 -> 提交 -> waitForVerificationSubmitOutcome
+//    - step6_login -> 登录态检测与登录动作
+//    - step8_findAndClick -> OAuth 同意页“继续”按钮定位与点击
+//    - step5_fillNameBirthday -> 资料页填写（也会被验证码流程按需前置调用）
+
 function getOperationDelayRunner() {
+  // 所有页面操作优先经过统一延迟门控，降低触发风控的概率。
+  // 延迟门控是可选能力；不存在时立即执行操作。
   const rootScope = typeof window !== 'undefined' ? window : globalThis;
   const gate = rootScope?.CodexOperationDelay?.performOperationWithDelay;
   return typeof gate === 'function'
@@ -15,10 +33,13 @@ function getOperationDelayRunner() {
 }
 
 if (document.documentElement.getAttribute(SIGNUP_PAGE_LISTENER_SENTINEL) !== '1') {
+  // 启动入口：首次注入时注册消息监听；重复注入时跳过。
+  // 哨兵标记用于避免动态重注入/跳转后的重复监听。
   document.documentElement.setAttribute(SIGNUP_PAGE_LISTENER_SENTINEL, '1');
 
-  // Listen for commands from Background
+  // 监听来自 Background 的指令
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    // 入口调用链：Background -> onMessage -> handleCommand -> 具体步骤函数/Helper。
     if (
       message.type === 'EXECUTE_NODE'
       || message.type === 'FILL_CODE'
@@ -42,6 +63,7 @@ if (document.documentElement.getAttribute(SIGNUP_PAGE_LISTENER_SENTINEL) !== '1'
       || message.type === 'ENSURE_SIGNUP_PASSWORD_PAGE_READY'
     ) {
       resetStopState();
+      // 返回 true 保持异步监听；响应由 Promise 回调发送。
       handleCommand(message).then((result) => {
         sendResponse({ ok: true, ...(result || {}) });
       }).catch(err => {
@@ -74,6 +96,8 @@ if (document.documentElement.getAttribute(SIGNUP_PAGE_LISTENER_SENTINEL) !== '1'
 }
 
 const SIGNUP_PAGE_NODE_HANDLERS = Object.freeze({
+  // EXECUTE_NODE 调用链：handleCommand -> SIGNUP_PAGE_NODE_HANDLERS[nodeId] -> 步骤函数。
+  // 节点处理器：将工作流节点 ID 映射到具体页面动作。
   'submit-signup-email': (payload) => step2_clickRegister(payload),
   'fill-password': (payload) => step3_fillEmailPassword(payload),
   'fill-profile': (payload) => step5_fillNameBirthday(payload),
@@ -83,6 +107,8 @@ const SIGNUP_PAGE_NODE_HANDLERS = Object.freeze({
 });
 
 function resolveCommandNodeId(message = {}) {
+  // 上报辅助：把按 step 调用映射成统一 nodeId，便于后台聚合状态。
+  // 将旧版“按步骤”命令映射到新版节点 ID，统一上报口径。
   const directNodeId = String(message.nodeId || message.payload?.nodeId || '').trim();
   if (directNodeId) {
     return directNodeId;
@@ -117,6 +143,12 @@ function resolveCommandNodeId(message = {}) {
 }
 
 async function handleCommand(message) {
+  // 主分发器（建议从这里往下追调用链）。
+  // 常见主链：
+  // - EXECUTE_NODE -> step2/step3/step5/step6/step8
+  // - FILL_CODE -> fillVerificationCode
+  // - SUBMIT_PHONE_* -> phoneAuthHelpers / fillVerificationCode
+  // 中央命令分发器让 runtime 监听层保持轻量且可预测。
   switch (message.type) {
     case 'EXECUTE_NODE': {
       const nodeId = String(message.nodeId || message.payload?.nodeId || '').trim();
@@ -127,7 +159,7 @@ async function handleCommand(message) {
       return await handler(message.payload || {});
     }
     case 'FILL_CODE':
-      // Step 4 = signup code, Step 7 = login code (same handler)
+      // 步骤 4=注册验证码，步骤 7=登录验证码（共用同一处理器）
       return await fillVerificationCode(message.step, message.payload);
     case 'GET_LOGIN_AUTH_STATE':
       return serializeLoginAuthState(inspectLoginAuthState());
@@ -175,6 +207,7 @@ async function handleCommand(message) {
 }
 
 function resolveVisibleStep(payload = {}, fallback = 0) {
+  // 严格的正整数归一化，防止非法步骤元数据泄漏到流程层。
   const step = Math.floor(Number(payload?.visibleStep) || 0);
   return step > 0 ? step : fallback;
 }
@@ -184,6 +217,7 @@ function stepLog(step, message, level = 'info', stepKey = '') {
 }
 
 const VERIFICATION_CODE_INPUT_SELECTOR = [
+  // 覆盖多语言/多标记变体，提升对认证页 A/B 变更的适配性。
   'input[name="code"]',
   'input[name="otp"]',
   'input[autocomplete="one-time-code"]',
@@ -356,10 +390,10 @@ async function resendVerificationCode(step, timeout = 45000) {
     throwIfStopped();
     throwIfContactVerificationServerError();
 
-    // Check for 405 error page and recover by clicking "Try again"
+    // 检查 405 错误页，并通过点击“Try again”恢复。
     if (is405MethodNotAllowedPage()) {
       await handle405ResendError(step, timeout - (Date.now() - start));
-      // After recovery, loop back to find the resend button again
+      // 恢复后回到流程重新查找“重发”按钮。
       loggedWaiting = false;
       continue;
     }
@@ -374,7 +408,7 @@ async function resendVerificationCode(step, timeout = 45000) {
       });
       await sleep(1200);
 
-      // After clicking resend, check if 405 error appeared
+      // 点击重发后，检查是否出现 405 错误。
       if (is405MethodNotAllowedPage()) {
         log(`步骤 ${step}：点击重新发送后出现 405 错误，正在恢复...`, 'warn');
         await handle405ResendError(step, timeout - (Date.now() - start));
@@ -508,7 +542,7 @@ async function handle405ResendError(step, remainingTimeout = 30000) {
 }
 
 // ============================================================
-// Signup Entry Helpers
+// 注册入口辅助逻辑
 // ============================================================
 
 const SIGNUP_ENTRY_TRIGGER_PATTERN = /免费注册|立即注册|注册|無料でサインアップ|サインアップ|新規登録|登録する|登録|アカウントを作成|アカウント作成|sign\s*up|register|create\s*account|create\s+account/i;
@@ -2595,10 +2629,11 @@ async function submitSignupPhoneNumberAndContinue(payload = {}) {
 }
 
 // ============================================================
-// Step 2: Click Register, fill email, then continue to password page
+// 步骤 2：点击注册、填写邮箱并继续 到密码页
 // ============================================================
 
 async function step2_clickRegister(payload = {}) {
+  // 调用链：EXECUTE_NODE(submit-signup-email) -> 此函数 -> 邮箱/手机两条分支。
   if (payload?.signupMethod === 'phone' || payload?.phoneNumber) {
     return submitSignupPhoneNumberAndContinue(payload);
   }
@@ -2607,10 +2642,11 @@ async function step2_clickRegister(payload = {}) {
 }
 
 // ============================================================
-// Step 3: Fill Password
+// 步骤 3：填写密码
 // ============================================================
 
 async function step3_fillEmailPassword(payload) {
+  // 调用链：EXECUTE_NODE(fill-password) -> 此函数 -> 页面态检查 -> 填写密码 -> 提交。
   const performOperationWithDelay = typeof getOperationDelayRunner === 'function'
     ? getOperationDelayRunner()
     : async (metadata, operation) => {
@@ -2730,7 +2766,7 @@ async function step3_fillEmailPassword(payload) {
 }
 
 // ============================================================
-// Fill Verification Code (used by step 4 and step 7)
+// 填写验证码（用于步骤 4 与步骤 7）
 // ============================================================
 
 const INVALID_VERIFICATION_CODE_PATTERN = /代码不正确|验证码不正确|验证码错误|コードが正しくありません|コードが間違っています|無効なコード|認証コードが正しくありません|確認コードが正しくありません|code\s+(?:is\s+)?incorrect|invalid\s+code|incorrect\s+code|try\s+again/i;
@@ -2963,8 +2999,8 @@ function isLikelyLoggedInChatgptHomeUrl(rawUrl = location.href) {
 
 function getStep4PostVerificationState(options = {}) {
   const { ignoreVerificationVisibility = false } = options;
-  // Newer auth flows can briefly render profile fields before the email-verification
-  // form fully exits. Do not advance to Step 5 while verification UI is still present.
+  // 新版认证流程可能在邮箱验证页退出前短暂渲染资料字段
+  // 表单。验证 UI 仍存在时不要提前推进到步骤 5。
   if (!ignoreVerificationVisibility && isVerificationPageStillVisible()) {
     return null;
   }
@@ -5126,6 +5162,8 @@ async function waitForSplitVerificationInputsFilled(inputs, code, timeout = 2500
 }
 
 async function fillVerificationCode(step, payload) {
+  // 调用链：FILL_CODE 或 SUBMIT_PHONE_VERIFICATION_CODE -> 此函数。
+  // 内部主链：定位输入框 -> 填码 -> 提交 -> waitForVerificationSubmitOutcome 判定结果。
   const { code, signupProfile } = payload;
   if (!code) throw new Error('未提供验证码。');
   const performOperationWithDelay = typeof getOperationDelayRunner === 'function'
@@ -5188,8 +5226,8 @@ async function fillVerificationCode(step, payload) {
     });
   }
 
-  // Find code input — could be a single input or multiple separate inputs
-  // Retry with 405 error recovery if needed
+  // 查找验证码输入框 — could be a single input or multiple separate inputs
+  // 必要时结合 405 恢复机制重试
   const maxRetries = 3;
   let codeInput = null;
   let splitInputs = null;
@@ -5197,7 +5235,7 @@ async function fillVerificationCode(step, payload) {
   for (let retry = 0; retry <= maxRetries; retry++) {
     throwIfStopped();
 
-    // Before looking for input, check if page is in 405 error state
+    // 查找输入框前先检查页面是否处于 405 错误状态。
     if (is405MethodNotAllowedPage()) {
       log(`步骤 ${step}：检测到 405 错误页面，正在恢复...`, 'warn');
       await handle405ResendError(step, 30000);
@@ -5288,7 +5326,7 @@ async function fillVerificationCode(step, payload) {
   });
   log(`步骤 ${step}：验证码已填写`);
 
-  // Submit
+  // 提交
   await sleep(800);
   const submitBtn = await waitForVerificationSubmitButton(codeInput, 5000).catch(() => null);
 
@@ -5323,7 +5361,7 @@ async function fillVerificationCode(step, payload) {
 }
 
 // ============================================================
-// Step 7: Login with registered account (on OAuth auth page)
+// 步骤 7：在 OAuth 认证页使用已注册账号登录。
 // ============================================================
 
 function getStep6OptionMessage(value, snapshot) {
@@ -6053,6 +6091,7 @@ async function step6LoginFromEmailPage(payload, snapshot) {
 }
 
 async function step6_login(payload) {
+  // 调用链：EXECUTE_NODE(oauth-login/relogin-bound-email) -> 此函数 -> 登录流程推进。
   const visibleStep = Math.floor(Number(payload?.visibleStep) || 0) || 7;
   const { email, phoneNumber } = payload;
   const loginIdentifierType = String(payload?.loginIdentifierType || '').trim();
@@ -6280,13 +6319,14 @@ async function submitAddEmailAndContinue(payload = {}) {
 }
 
 // ============================================================
-// Step 9: Find "继续" on OAuth consent page for debugger click
+// 步骤 9：在 OAuth 授权页定位“继续”按钮供调试器点击。
 // ============================================================
-// After login + verification, page shows:
-// "使用 ChatGPT 登录到 Codex" with a "继续" submit button.
-// Background performs the actual click through the debugger Input API.
+// 登录并校验后，页面通常会显示：
+// "使用 ChatGPT 登录到 Codex" 并带有“继续”提交按钮。
+// 实际点击由 Background 通过调试器 Input API 执行。
 
 async function step8_findAndClick(payload = {}) {
+  // 调用链：EXECUTE_NODE(confirm-oauth) 或 STEP8_FIND_AND_CLICK -> 此函数。
   const visibleStep = Math.floor(Number(payload?.visibleStep) || 0) || 9;
   log('正在查找 OAuth 同意页的“继续”按钮...', 'info', { step: visibleStep, stepKey: 'confirm-oauth' });
 
@@ -6473,7 +6513,7 @@ function getSerializableRect(el) {
 }
 
 // ============================================================
-// Step 5: Fill Name & Birthday / Age
+// 步骤 5：填写姓名与生日 / 年龄
 // ============================================================
 
 function getStep5DirectCompletionPayload({ isAgeMode = false, navigationStarted = false, outcome = null } = {}) {
@@ -6722,7 +6762,7 @@ function getStep5PostSubmitSuccessState() {
         return null;
       }
     } catch {
-      // Fall through to the generic "left_profile" success state.
+      // 回落到通用的 "left_profile" 成功状态分支。
     }
     return {
       state: 'left_profile',
@@ -6896,6 +6936,7 @@ async function waitForStep5SubmitOutcome(options = {}) {
 }
 
 async function step5_fillNameBirthday(payload) {
+  // 调用链：EXECUTE_NODE(fill-profile)；也会在 fillVerificationCode(step=4) 的组合页场景被前置调用。
   const { firstName, lastName, age, year, month, day, prefillOnly = false } = payload;
   if (!firstName || !lastName) throw new Error('未提供姓名数据。');
   const performOperationWithDelay = typeof getOperationDelayRunner === 'function'
@@ -6915,12 +6956,12 @@ async function step5_fillNameBirthday(payload) {
   const fullName = `${firstName} ${lastName}`;
   log(`步骤 5：正在填写姓名：${fullName}`);
 
-  // Actual DOM structure:
-  // - Full name: <input name="name" placeholder="全名" type="text">
-  // - Birthday: React Aria DateField or hidden input[name="birthday"]
-  // - Age: <input name="age" type="text|number">
+  // 实际 DOM 结构：
+  // - 姓名：<input name="name" placeholder="全名" type="text">
+  // - 生日：React Aria DateField 或隐藏 input[name="birthday"]
+  // - 年龄：<input name="age" type="text|number">
 
-  // --- Full Name (single field, not first+last) ---
+  // --- 姓名（单字段，不拆分名/姓）---
   let nameInput = null;
   try {
     nameInput = await waitForElement(
@@ -7132,7 +7173,7 @@ async function step5_fillNameBirthday(payload) {
     return { prefilled: true };
   }
 
-  // Click "完成帐户创建" button
+  // 点击“完成帐户创建”按钮
   await sleep(500);
   const completeBtn = await waitForStep5SubmitButton(5000)
     || await waitForElementByText('button', /完成|完了|作成|アカウント作成|アカウントを作成|続行|続ける|次へ|同意|create|continue|finish|done|agree/i, 5000).catch(() => null);

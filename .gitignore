@@ -16,3 +16,13 @@ __pycache__/
 .worktrees/
 # Local exported runtime settings
 /config.json
+/.browser-profile/
+/.browser-profile-appmode/
+/.browser-profile-clean/
+/.browser-profile-isolated/
+/.browser-profile-only/
+/.edge-profile-only/
+/.edge-profile-only-v2/
+/.edge-profile-only-v3/
+/.claude/
+/.codex-dom-check.js

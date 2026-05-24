@@ -1,7 +1,9 @@
 (function attachBackgroundPhoneVerification(root, factory) {
+  // 通过全局命名空间导出，简化后台与测试环境的装配方式。
   root.MultiPageBackgroundPhoneVerification = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundPhoneVerificationModule() {
   function createPhoneVerificationHelpers(deps = {}) {
+    // 把副作用与平台 API 注入进来，让超长流程仍可测试与替换实现。
     const {
       addLog: rawAddLog = async () => {},
       ensureStep8SignupPageReady,
@@ -85,6 +87,7 @@
     const PHONE_SMS_PROVIDER_NEXSMS = 'nexsms';
     const DEFAULT_PHONE_SMS_PROVIDER = PHONE_SMS_PROVIDER_HERO;
     const DEFAULT_PHONE_SMS_PROVIDER_ORDER = Object.freeze([
+      // 冻结默认顺序，防止面板或测试代码在运行时误修改。
       PHONE_SMS_PROVIDER_HERO,
       PHONE_SMS_PROVIDER_5SIM,
       PHONE_SMS_PROVIDER_NEXSMS,
@@ -105,6 +108,7 @@
     const PHONE_SMS_FAILURE_SKIP_THRESHOLD = 2;
     const MAX_ACTIVATION_PRICE_HINTS = 256;
     const HERO_SMS_COUNTRY_BY_PHONE_PREFIX = Object.freeze([
+      // 当前缀国家元数据缺失时，用该映射做启发式兜底。
       { prefix: '84', id: 10, label: 'Vietnam' },
       { prefix: '66', id: 52, label: 'Thailand' },
       { prefix: '62', id: 6, label: 'Indonesia' },
@@ -137,6 +141,7 @@
     }
 
     async function addLog(message, level = 'info', options = {}) {
+      // 集中做日志步骤归一化，减少深层 helper 的重复处理。
       const normalizedOptions = options && typeof options === 'object' ? { ...options } : {};
       const step = normalizeLogStep(normalizedOptions.step || normalizedOptions.visibleStep)
         || normalizeLogStep(activePhoneVerificationLogStep);
@@ -151,6 +156,7 @@
     }
 
     async function withPhoneVerificationLogContext(options = {}, action) {
+      // 临时覆盖日志上下文，并在 finally 中保证恢复。
       const previousStep = activePhoneVerificationLogStep;
       const previousStepKey = activePhoneVerificationLogStepKey;
       activePhoneVerificationLogStep = normalizeLogStep(options.step || options.visibleStep) || previousStep;
@@ -180,6 +186,7 @@
     }
 
     function normalizePhoneSmsProvider(value = '') {
+      // 优先使用注册表归一化，保证不同别名映射到同一 provider。
       const rootScope = typeof self !== 'undefined' ? self : globalThis;
       if (rootScope.PhoneSmsProviderRegistry?.normalizeProviderId) {
         return rootScope.PhoneSmsProviderRegistry.normalizeProviderId(value);
@@ -210,6 +217,7 @@
     }
 
     function normalizeNexSmsCountryOrder(value = []) {
+      // 同时兼容数组、CSV、多行文本，适配 UI 与手工状态编辑。
       const source = Array.isArray(value)
         ? value
         : String(value || '')
@@ -266,6 +274,7 @@
     }
 
     function normalizeFiveSimCountryOrder(value = []) {
+      // 去重但保留顺序，确保国家回退优先级稳定。
       const source = Array.isArray(value)
         ? value
         : String(value || '')
@@ -761,7 +770,7 @@
         && process.versions
         && process.versions.node
       );
-      // Runtime default: enabled in extension/browser; tests in Node can opt-in explicitly.
+      // 运行时默认在扩展/浏览器中启用；Node 测试可显式开启。
       return !runningInNode;
     }
 
@@ -2176,9 +2185,9 @@
         return null;
       }
 
-      // HeroSMS occasionally returns formatted price strings such as "$0.1183".
-      // Extract the first decimal token so those tiers can still participate in
-      // fallback selection and pricing diagnostics.
+      // HeroSMS 偶尔返回带格式的价格字符串，例如 "$0.1183"。
+      // 提取首个小数 token，使这些档位仍可参与
+      // 回退选择与价格诊断。
       const matched = text.match(/-?\d+(?:[.,]\d+)?/);
       if (!matched) {
         return null;
@@ -2239,9 +2248,9 @@
         }
       }
 
-      // Some HeroSMS responses expose price tiers as object keys:
+      // 部分 HeroSMS 响应会把价格档位放在对象 key 中：
       // { "0.05": { count: 0 }, "0.35": { count: 12 } }.
-      // Parse those keyed tiers so higher-price stock is not missed.
+      // 解析这些 key 档位，避免漏掉高价库存。
       Object.entries(payload).forEach(([key, value]) => {
         const keyedPrice = normalizeHeroSmsPrice(key);
         if (keyedPrice === null) {
@@ -2249,8 +2258,8 @@
         }
         if (value && typeof value === 'object') {
           const stockState = resolveHeroSmsStockState(value);
-          // Ignore numeric keys that are actually country/service IDs.
-          // Keyed price tiers are considered valid only when stock fields exist.
+          // 忽略实际为国家/服务 ID 的数字 key。
+          // key 价格档位仅在存在库存字段时视为有效。
           if (stockState.hasStockField && stockState.stockCount > 0) {
             candidates.push(keyedPrice);
           }
@@ -2471,7 +2480,7 @@
             return fallbackCandidates[0];
           }
         } catch (_) {
-          // Best-effort lookup only.
+          // 尽力查询，不因失败中断主流程。
         }
       }
       return null;
@@ -2517,7 +2526,7 @@
             return plan;
           }
         } catch (_) {
-          // best effort
+          // 尽力执行，不因失败中断主流程。
         }
       }
 
@@ -2969,9 +2978,9 @@
               normalizeFiveSimCountryCode(entry.code || entry.id || '', '')
               !== normalizeFiveSimCountryCode(countryConfig.code || countryConfig.id || '', '')
             ));
-            // When a floor is set (e.g. timeout on current tier), do NOT fall back to the
-            // original lowest-tier list; that would retry the same tier forever and block
-            // country/provider fallback.
+            // 当设置了价格下限（如当前档位超时）时，不要回落到
+            // 原始最低价列表；否则会反复重试同档位并阻塞
+            // 国家/provider 回退。
             const pricesToTry = hasCountryPriceFloor
               ? (
                 floorFilteredPrices.length
@@ -3469,8 +3478,8 @@
               normalizeNexSmsCountryId(entry?.countryConfig?.id, -1)
               !== normalizeNexSmsCountryId(attempt?.countryConfig?.id, -1)
             ));
-            // With an explicit floor, only try higher tiers. If none exist, we should
-            // move to country/provider fallback instead of retrying the same tier again.
+            // 设置显式下限后仅尝试更高档位；若不存在更高档位，应
+            // 进入国家/provider 回退，而不是再次重试同档位。
             const pricesToTry = hasCountryPriceFloor
               ? (
                 floorFilteredPrices.length
@@ -3747,9 +3756,9 @@
             String(normalizeCountryId(entry?.countryConfig?.id, 0))
             !== String(normalizeCountryId(countryConfig?.id, 0))
           ));
-          // Same rule as 5sim/NexSMS: once floor is set, never re-try lower/equal tiers.
-          // Keep a probe fallback only for HeroSMS (single-country/no-tier environments),
-          // so replacement-limit behavior remains stable while still allowing country fallback.
+          // 与 5sim/NexSMS 相同：一旦设置下限，不再重试低于/等于该下限的档位。
+          // 仅为 HeroSMS 保留探测回退（单国家/无档位环境），
+          // 以保持替换上限行为稳定，同时允许国家回退。
           const pricesToTry = hasCountryPriceFloor
             ? (
               floorFilteredPrices.length
@@ -4059,7 +4068,7 @@
         }
         await setPhoneActivationStatus(state, activation, 8, 'HeroSMS setStatus(8)');
       } catch (_) {
-        // Best-effort cleanup.
+        // 尽力清理，不因失败中断主流程。
       }
     }
 
@@ -4160,7 +4169,7 @@
         }
         await setPhoneActivationStatus(state, activation, 8, 'HeroSMS setStatus(8)');
       } catch (_) {
-        // Best-effort cleanup.
+        // 尽力清理，不因失败中断主流程。
       }
     }
 
@@ -4171,12 +4180,12 @@
       }
       try {
         if (getActivationProviderId(activation, state) === PHONE_SMS_PROVIDER_FIVE_SIM) {
-          // 5sim does not expose a HeroSMS-style setStatus(3) resend primitive.
+          // 5sim 不提供 HeroSMS 风格的 setStatus(3) 重发原语。
           return;
         }
         await setPhoneActivationStatus(state, activation, 3, 'HeroSMS setStatus(3)');
       } catch (_) {
-        // Best-effort request only.
+        // 尽力请求，不因失败中断主流程。
       }
     }
 
@@ -7132,7 +7141,7 @@
                 };
               }
             } catch (_) {
-              // Best effort: keep fallback state for compatibility with tests and older flows.
+              // 尽力处理：为测试与旧流程兼容保留回退状态。
             }
           }
           const verifiedAddPhoneState = await ensureAddPhonePageBeforeSubmit(

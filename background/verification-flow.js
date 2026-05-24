@@ -1,10 +1,12 @@
-﻿(function attachBackgroundVerificationFlow(root, factory) {
+(function attachBackgroundVerificationFlow(root, factory) {
+  // 通过全局挂载导出，兼容 worker、页面与测试环境。
   root.MultiPageBackgroundVerificationFlow = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundVerificationFlowModule() {
   const ICLOUD_MAIL_POLL_MIN_ATTEMPTS = 5;
   const ICLOUD_MAIL_POLL_TIMEOUT_MARGIN_MS = 25000;
 
   function createVerificationFlowHelpers(deps = {}) {
+    // 使用依赖注入，便于在运行时切换邮件源并在测试中替换实现。
     const {
       addLog: rawAddLog = async () => {},
       buildVerificationPollPayload: externalBuildVerificationPollPayload = null,
@@ -56,6 +58,7 @@
     }
 
     function addLog(message, level = 'info', options = {}) {
+      // 在这里统一补全步骤元数据，调用方只需传最小上下文即可。
       const normalizedOptions = options && typeof options === 'object' ? { ...options } : {};
       const step = normalizeLogStep(normalizedOptions.step || normalizedOptions.visibleStep)
         || normalizeLogStep(activeVerificationLogStep);
@@ -70,6 +73,7 @@
     }
 
     async function getNodeIdForStep(step) {
+      // 调用时再读取状态，避免流程变更后节点映射过期。
       const state = typeof getState === 'function' ? await getState() : {};
       return typeof getNodeIdByStepForState === 'function'
         ? String(getNodeIdByStepForState(step, state) || '').trim()
@@ -79,6 +83,7 @@
     const isRetryableVerificationTransportError = typeof deps.isRetryableContentScriptTransportError === 'function'
       ? deps.isRetryableContentScriptTransportError
       : ((error) => /back\/forward cache|message channel is closed|Receiving end does not exist|port closed before a response was received|A listener indicated an asynchronous response|内容脚本\s+\d+(?:\.\d+)?\s*秒内未响应|did not respond in \d+s/i.test(
+        // 这些签名属于扩展通信层的瞬时错误，适合重试而不是直接失败。
         String(typeof error === 'string' ? error : error?.message || '')
       ));
 
@@ -95,6 +100,7 @@
     }
 
     function normalizeIcloudMailPollPayload(mail, payload = {}) {
+      // iCloud 到信可能较慢，设置最小轮询次数可降低误超时。
       if (!isIcloudMail(mail)) {
         return payload;
       }
@@ -111,12 +117,14 @@
     }
 
     function getMailPollingResponseTimeoutMs(payload = {}) {
+      // 根据轮询参数动态推导超时，避免硬编码在慢通道下误判。
       const maxAttempts = Math.max(1, Math.floor(Number(payload?.maxAttempts) || 1));
       const intervalMs = Math.max(1, Number(payload?.intervalMs) || 3000);
       return Math.max(45000, maxAttempts * intervalMs + ICLOUD_MAIL_POLL_TIMEOUT_MARGIN_MS);
     }
 
     function resolveMailPollingTimeouts(mail, timedPoll) {
+      // 非 iCloud 保持默认超时；仅对 iCloud 放宽以匹配其慢到信特性。
       const payload = normalizeIcloudMailPollPayload(mail, timedPoll?.payload || {});
       const defaultResponseTimeoutMs = Math.max(1000, Number(timedPoll?.responseTimeoutMs) || 30000);
       const defaultTimeoutMs = Math.max(defaultResponseTimeoutMs, Number(timedPoll?.timeoutMs) || defaultResponseTimeoutMs);
@@ -210,7 +218,7 @@
             };
           }
         } catch {
-          // Keep polling until timeout; tab may be mid-navigation.
+          // 持续轮询直到超时；标签页可能仍处于跳转中。
         }
 
         await sleepWithStop(pollIntervalMs);
@@ -301,7 +309,7 @@
             };
           }
         } catch (_) {
-          // Ignore transient inspect failures and keep polling.
+          // 忽略瞬时检测失败并继续轮询。
         }
 
         await sleepWithStop(pollIntervalMs);
@@ -672,7 +680,7 @@
             }
           );
         } catch (_) {
-          // Best-effort cleanup only.
+          // 仅做尽力清理，不阻断主流程。
         }
       });
     }
@@ -1310,7 +1318,7 @@
           try {
             await externalOnResendRequestedAt(requestedAt);
           } catch (_) {
-            // Keep resend flow best-effort; state sync callback failures should not break verification.
+            // 重发流程按尽力策略执行，状态同步回调失败不应中断验证。
           }
         }
         return nextFilterAfterTimestamp;

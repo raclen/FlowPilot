@@ -1,4 +1,4 @@
-﻿// background.js — Service Worker: orchestration, state, tab management, message routing
+// background.js — Service Worker：负责总编排、状态管理、标签页管理与消息路由。
 
 importScripts(
   'shared/flow-registry.js',
@@ -62,6 +62,7 @@ const DEFAULT_ACTIVE_FLOW_ID = 'openai';
 const PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH = 'oauth';
 const PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION = 'sub2api_codex_session';
 const PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION = 'cpa_codex_session';
+// 不同模式/支付/注册方式预先解析步骤定义，运行时仅做选择，避免临时拼装出错。
 const NORMAL_STEP_DEFINITIONS = self.MultiPageStepDefinitions?.getSteps?.({
   activeFlowId: DEFAULT_ACTIVE_FLOW_ID,
   plusModeEnabled: false,
@@ -200,6 +201,7 @@ const PLUS_GPC_PHONE_BOUND_EMAIL_RELOGIN_STEP_DEFINITIONS = self.MultiPageStepDe
 const PLUS_STEP_DEFINITIONS = PLUS_PAYPAL_STEP_DEFINITIONS;
 const REGISTERED_STEP_FLOW_IDS = self.MultiPageStepDefinitions?.getRegisteredFlowIds?.() || [DEFAULT_ACTIVE_FLOW_ID];
 const ALL_STEP_DEFINITIONS = (() => {
+  // 优先使用注册表提供的全量步骤；不可用时再回退到本地组合。
   if (self.MultiPageStepDefinitions?.getAllSteps) {
     const keyedDefinitions = new Map();
     for (const flowId of REGISTERED_STEP_FLOW_IDS) {
@@ -241,6 +243,7 @@ const ALL_STEP_DEFINITIONS = (() => {
   ];
 })();
 const STEP_IDS = Array.from(new Set(ALL_STEP_DEFINITIONS
+  // 由全量定义反推出默认步骤状态，新增 flow 后可自动覆盖。
   .map((definition) => Number(definition?.id))
   .filter(Number.isFinite)))
   .sort((left, right) => left - right);
@@ -4674,7 +4677,7 @@ async function setIcloudAliasPreservedState(payload = {}) {
 
 async function resetState() {
   console.log(LOG_PREFIX, 'Resetting all state');
-  // Preserve settings and persistent data across resets
+  // 重置时保留关键设置与持久化数据。
   const [prev, persistedSettings, persistedAliasState] = await Promise.all([
     chrome.storage.session.get([
       'seenCodes',
@@ -4765,9 +4768,9 @@ async function resetState() {
     yydsMailApiKey: normalizeYydsMailApiKey(prev.yydsMailApiKey ?? persistedSettings.yydsMailApiKey),
     yydsMailBaseUrl: normalizeYydsMailBaseUrl(prev.yydsMailBaseUrl ?? persistedSettings.yydsMailBaseUrl),
     currentYydsMailInbox: null,
-    // Keep reusable phone activation across round resets so the same number can be reactivated up to maxUses.
+    // 跨轮次重置时保留可复用手机号激活信息，便于同号码在上限内复用。
     reusablePhoneActivation,
-    // Keep free reuse phone activation until the user clears or the flow retires it.
+    // 免费复用手机号激活信息保持到用户清理或流程主动淘汰。
     freeReusablePhoneActivation,
     phoneReusableActivationPool,
     preferredIcloudHost: prev.preferredIcloudHost || '',
@@ -6980,7 +6983,7 @@ function isIcloudLoginRequiredError(error) {
   const hasAuthStatusWithExplicitLoginHint = (hasAuthStatus401 || hasAuthStatus403)
     && hasExplicitLoginHint;
 
-  // Keep transient validate/network/cors errors out of login-required path.
+  // 将瞬时校验/网络/CORS 错误从“需要重登”路径中剔除，避免误判。
   if (message.includes('could not validate icloud session')) {
     return false;
   }
@@ -8446,7 +8449,7 @@ async function setFreeReusablePhoneActivation(record = {}) {
 }
 
 // ============================================================
-// Tab Registry
+// 标签页注册表
 // ============================================================
 
 async function getTabRegistry() {
@@ -8833,7 +8836,7 @@ async function ensureContentScriptReadyOnTabUntilStopped(source, tabId, options 
 }
 
 // ============================================================
-// Command Queue (for content scripts not yet ready)
+// 命令队列（用于内容脚本尚未就绪时的缓冲）
 // ============================================================
 
 const pendingCommands = new Map(); // source -> { message, resolve, reject, timer }
@@ -8882,7 +8885,7 @@ function cancelPendingCommands(reason = STOP_ERROR_MESSAGE) {
 }
 
 // ============================================================
-// Reuse or create tab
+// 复用或创建标签页
 // ============================================================
 
 async function reuseOrCreateTab(source, url, options = {}) {
@@ -8890,7 +8893,7 @@ async function reuseOrCreateTab(source, url, options = {}) {
 }
 
 // ============================================================
-// Send command to content script (with readiness check)
+// 向内容脚本发送命令（带就绪检查）
 // ============================================================
 
 async function sendToContentScript(source, message, options = {}) {
@@ -8906,7 +8909,7 @@ async function sendToMailContentScriptResilient(mail, message, options = {}) {
 }
 
 // ============================================================
-// Logging
+// 日志
 // ============================================================
 
 async function addLog(message, level = 'info', options = {}) {
@@ -8981,7 +8984,7 @@ function getSourceLabel(source) {
 }
 
 // ============================================================
-// Step Status Management
+// 步骤状态管理
 // ============================================================
 
 async function setNodeStatus(nodeId, status) {
@@ -10476,7 +10479,7 @@ async function broadcastStopToContentScripts() {
 let stopRequested = false;
 
 // ============================================================
-// Message Handler (central router)
+// 消息处理（中心路由）
 // ============================================================
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -10497,7 +10500,7 @@ async function handleMessage(message, sender) {
 }
 
 // ============================================================
-// Step Data Handlers
+// 步骤数据处理器
 // ============================================================
 
 async function handleStepData(step, payload) {
@@ -10674,12 +10677,12 @@ async function handleNodeData(nodeId, payload) {
 }
 
 // ============================================================
-// Step Completion Waiting
+// 步骤完成等待机制
 // ============================================================
 
-// Map of nodeId -> { resolve, reject } for waiting on node completion
+// nodeId -> { resolve, reject } 映射：用于等待节点完成
 const nodeWaiters = new Map();
-// Legacy boundary waiters are kept only for callers that still pass a display step.
+// 旧版边界等待器仅保留给仍使用显示步骤入参的调用方。
 const stepWaiters = new Map();
 let resumeWaiter = null;
 const AUTO_RUN_SIGNAL_COMPLETION_TIMEOUT_MS = 120000;
@@ -11098,7 +11101,7 @@ function startAutoRunNodeIdleLogWatchdog(nodeId, options = {}) {
           return;
         }
       } catch (_err) {
-        // Watchdog read failures should not break the real step; retry the check.
+        // 看门狗读取失败不应中断真实步骤，改为重试检测。
       }
       schedule();
     };
@@ -11354,7 +11357,7 @@ async function requestStop(options = {}) {
 }
 
 // ============================================================
-// Step Execution
+// 步骤执行
 // ============================================================
 
 const STEP_FETCH_NETWORK_RETRY_POLICIES = new Map([
@@ -11400,7 +11403,7 @@ async function executeNode(nodeId, options = {}) {
     while (true) {
       state = await getState();
 
-      // Set flow start time on first step
+      // 在首个步骤写入流程开始时间
       const firstNodeIdForFlow = typeof getNodeIdsForState === 'function'
         ? String(getNodeIdsForState(state)?.[0] || '').trim()
         : '';
@@ -11547,7 +11550,7 @@ async function executeNodeAndWait(nodeId, delayAfter = 2000) {
     }
   }
 
-  // Extra delay for page transitions / DOM updates
+  // 为页面跳转与 DOM 更新预留额外延迟
   if (delayAfter > 0) {
     await sleepWithStop(delayAfter + Math.floor(Math.random() * 1200));
   }
@@ -11776,7 +11779,7 @@ async function fetchGeneratedEmail(state, options = {}) {
 }
 
 // ============================================================
-// Auto Run Flow
+// 自动运行流程
 // ============================================================
 
 let autoRunActive = false;
@@ -12709,7 +12712,7 @@ async function runAutoSequenceFromNodeGraph(startNodeId, context = {}) {
       try {
         error.failedNodeId = failedNodeId;
       } catch (_err) {
-        // Some host errors may be non-extensible; state-based inference still covers normal paths.
+        // 某些宿主错误对象不可扩展；仍可通过状态推断覆盖常见路径。
       }
     }
 
@@ -12718,7 +12721,7 @@ async function runAutoSequenceFromNodeGraph(startNodeId, context = {}) {
       try {
         error.failedStep = failedStep;
       } catch (_err) {
-        // Some host errors may be non-extensible; state-based inference still covers normal paths.
+        // 某些宿主错误对象不可扩展；仍可通过状态推断覆盖常见路径。
       }
     }
 
@@ -13206,7 +13209,7 @@ async function resumeAutoRun() {
 }
 
 // ============================================================
-// Signup / OAuth Helpers
+// 注册 / OAuth 辅助逻辑
 // ============================================================
 
 const SIGNUP_ENTRY_URL = 'https://chatgpt.com/';
@@ -14101,7 +14104,7 @@ async function resolveSignupEmailForFlow(state) {
 }
 
 // ============================================================
-// Step 1: Open ChatGPT homepage
+// 步骤 1：打开 ChatGPT 首页
 // ============================================================
 
 async function executeStep1() {
@@ -14109,7 +14112,7 @@ async function executeStep1() {
 }
 
 // ============================================================
-// Step 2: Click signup, fill email, continue to password page
+// 步骤 2：点击注册、填写邮箱并进入密码页
 // ============================================================
 
 async function executeStep2(state) {
@@ -14117,7 +14120,7 @@ async function executeStep2(state) {
 }
 
 // ============================================================
-// Step 3: Fill Password (via signup-page.js)
+// 步骤 3：填写密码（由 signup-page.js 执行）
 // ============================================================
 
 async function executeStep3(state) {
@@ -14125,7 +14128,7 @@ async function executeStep3(state) {
 }
 
 // ============================================================
-// Step 4: Get Signup Verification Code (qq-mail.js polls, then fills in signup-page.js)
+// 步骤 4：获取注册验证码（qq-mail.js 轮询后由 signup-page.js 填写）
 // ============================================================
 
 function getMailConfig(state) {
@@ -14279,7 +14282,7 @@ async function executeStep4(state) {
 }
 
 // ============================================================
-// Step 5: Fill Name & Birthday (via signup-page.js)
+// 步骤 5：填写姓名与生日（由 signup-page.js 执行）
 // ============================================================
 
 async function executeStep5(state) {
@@ -14287,7 +14290,7 @@ async function executeStep5(state) {
 }
 
 // ============================================================
-// Step 7: Login and ensure the auth page reaches the login verification page
+// 步骤 7：登录并确保认证页进入登录验证码阶段
 // ============================================================
 
 async function refreshOAuthUrlBeforeStep6(state, options = {}) {
@@ -14936,7 +14939,7 @@ async function executeStep6(state = null) {
 }
 
 // ============================================================
-// Step 7: Refresh OAuth and log in
+// 步骤 7：刷新 OAuth 并登录
 // ============================================================
 
 async function executeStep7(state) {
@@ -14944,7 +14947,7 @@ async function executeStep7(state) {
 }
 
 // ============================================================
-// Step 8: Poll login verification mail and submit the login code
+// 步骤 8：轮询登录验证码邮件并提交验证码
 // ============================================================
 
 async function executeStep8(state) {
@@ -14952,7 +14955,7 @@ async function executeStep8(state) {
 }
 
 // ============================================================
-// Step 9: 完成 OAuth（自动点击 + localhost 回调监听）
+// 步骤 9：完成 OAuth（自动点击 + localhost 回调监听）
 // ============================================================
 
 let webNavListener = null;
@@ -15581,7 +15584,7 @@ async function executeStep9(state) {
 }
 
 // ============================================================
-// Step 10: 平台回调验证
+// 步骤 10：平台回调验证
 // ============================================================
 
 async function executeContributionStep10(state) {
@@ -15667,7 +15670,7 @@ async function executeStep10(state) {
 }
 
 // ============================================================
-// Open Side Panel on extension icon click
+// 点击扩展图标时打开侧边栏
 // ============================================================
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });

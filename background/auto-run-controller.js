@@ -1,7 +1,9 @@
 (function attachBackgroundAutoRunController(root, factory) {
+  // 通过全局挂载导出，便于后台主模块与测试环境统一装配。
   root.MultiPageBackgroundAutoRunController = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundAutoRunControllerModule() {
   function createAutoRunController(deps = {}) {
+    // 采用依赖注入，隔离调度逻辑与外部副作用，便于测试与替换实现。
     const {
       addLog,
       appendAccountRunRecord,
@@ -45,6 +47,7 @@
     } = deps;
 
     function getRunningWorkflowNodes(state = {}) {
+      // 统一封装运行中节点读取，兼容不同实现版本。
       if (typeof getRunningNodeIds === 'function') {
         return getRunningNodeIds(state.nodeStatuses || {}, state);
       }
@@ -52,6 +55,7 @@
     }
 
     function getFirstUnfinishedWorkflowNode(state = {}) {
+      // 通过 helper 计算首个未完成节点，避免在多个调用点重复规则。
       if (typeof getFirstUnfinishedNodeId === 'function') {
         return getFirstUnfinishedNodeId(state.nodeStatuses || {}, state);
       }
@@ -66,6 +70,7 @@
     }
 
     async function waitForRunningWorkflowNodesToFinish(payload = {}) {
+      // 等待中的实现可被注入替换；缺失时回退到读取当前状态。
       if (typeof waitForRunningNodesToFinish === 'function') {
         return waitForRunningNodesToFinish(payload);
       }
@@ -73,6 +78,7 @@
     }
 
     async function runAutoSequenceFromWorkflowNode(startNodeId, context = {}) {
+      // 执行器缺失时直接抛错，避免“看似成功但实际未执行”的静默失败。
       if (typeof runAutoSequenceFromNode === 'function') {
         return runAutoSequenceFromNode(startNodeId, context);
       }
@@ -80,6 +86,7 @@
     }
 
     function buildFreshStartStateSnapshot(state = {}) {
+      // 仅重置流程进度相关字段，其他配置由 keep-state 决定是否保留。
       return {
         ...(state || {}),
         currentNodeId: '',
@@ -94,6 +101,7 @@
     }
 
     function buildFreshAttemptKeepState(state = {}, context = {}) {
+      // 优先使用外部 helper 构建“跨轮次保留字段”，默认逻辑作为兜底。
       if (typeof buildFreshAutoRunKeepState === 'function') {
         const helperPatch = buildFreshAutoRunKeepState(state, context);
         if (helperPatch && typeof helperPatch === 'object' && !Array.isArray(helperPatch)) {
@@ -151,6 +159,7 @@
     }
 
     function normalizeAutoRunRoundSummary(summary, round) {
+      // 对轮次摘要做强归一化，防止异常状态污染面板统计与重试决策。
       const base = createAutoRunRoundSummary(round);
       if (!summary || typeof summary !== 'object') {
         return base;
@@ -169,6 +178,7 @@
     }
 
     function buildAutoRunRoundSummaries(totalRuns, rawSummaries = []) {
+      // 通过长度驱动生成固定轮次数组，确保缺失项也有标准默认值。
       return Array.from({ length: totalRuns }, (_, index) => normalizeAutoRunRoundSummary(rawSummaries[index], index + 1));
     }
 

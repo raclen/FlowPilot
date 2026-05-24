@@ -1,4 +1,4 @@
-// background/ip-proxy-core.js — IP代理核心（解析/应用/切换/探测）
+// background/ip-proxy-core.js — IP 代理核心（解析/应用/切换/探测）
 let ipProxyAuthListenerInstalled = false;
 let ipProxyErrorListenerInstalled = false;
 let currentIpProxyAuthEntry = null;
@@ -6,6 +6,7 @@ let ipProxyExitDetectionToken = 0;
 let ipProxyProbeInFlightPromise = null;
 let lastAppliedIpProxyEntrySignature = '';
 let ipProxyAuthHostVariantToggle = false;
+// DNS 解析缓存：避免快速切换代理时重复解析同一主机。
 const ipProxyHostResolveCache = new Map();
 const IP_PROXY_HOST_RESOLVE_CACHE_TTL_MS = 60 * 1000;
 const ipProxyHostResolveCursor = new Map();
@@ -32,6 +33,7 @@ let ipProxyLastRuntimeError = {
 };
 
 function normalizeAutomationWindowId(value) {
+  // 将来自 state/message/UI 的 window id 统一归一化为安全整数。
   if (value === null || value === undefined || value === '') {
     return null;
   }
@@ -45,6 +47,7 @@ function buildAutomationWindowUnavailableError(error) {
 }
 
 async function createAutomationScopedTab(createProperties = {}, options = {}) {
+  // 当自动化窗口已绑定时，强制在该窗口内创建标签页。
   const windowId = normalizeAutomationWindowId(
     options?.automationWindowId
       ?? options?.windowId
@@ -66,6 +69,7 @@ async function createAutomationScopedTab(createProperties = {}, options = {}) {
 }
 
 async function queryAutomationScopedTabs(queryInfo = {}, options = {}) {
+  // 查询时限定到自动化窗口，避免误操作用户其他窗口标签。
   const windowId = normalizeAutomationWindowId(
     options?.automationWindowId
       ?? options?.windowId
@@ -108,7 +112,7 @@ const IP_PROXY_EXIT_PROBE_ENDPOINTS_711_STICKY = [
   'https://ipinfo.io/json',
 ];
 const IP_PROXY_TARGET_REACHABILITY_ENDPOINTS = [
-  // Step 1 的真实目标站点；出口 IP 可用不代表该站点的 CONNECT/TLS 链路可用。
+  // 步骤 1 的真实目标站点；出口 IP 可用不代表该站点 CONNECT/TLS 链路可用。
   'https://chatgpt.com/',
 ];
 const IP_PROXY_TARGET_REACHABILITY_TIMEOUT_MS = 8000;
@@ -123,6 +127,7 @@ const IP_PROXY_GUARD_BLOCK_RULE_ID = 10991;
 const IP_PROXY_GUARD_REGEX = '^https?:\\/\\/([^\\/]+\\.)?(chatgpt\\.com|openai\\.com)(\\/|$)';
 
 function normalizeIpProxyProviderValue(value = '') {
+  // 未识别的 provider 值统一回退到默认值，兼容未来扩展字段。
   const normalized = String(value || '').trim().toLowerCase();
   const enabledValues = Array.isArray(globalThis.IP_PROXY_ENABLED_SERVICE_VALUES)
     ? globalThis.IP_PROXY_ENABLED_SERVICE_VALUES
@@ -137,6 +142,7 @@ function normalizeIpProxyProviderValue(value = '') {
 }
 
 function normalizeProxyHostForCompare(value = '') {
+  // 比较时忽略大小写与结尾点，保证规范域名与用户输入可等价匹配。
   return String(value || '').trim().toLowerCase().replace(/\.$/, '');
 }
 
@@ -162,6 +168,7 @@ function isIpv6LikeHost(value = '') {
 }
 
 function canUseProxyHostVariant(value = '') {
+  // 主机变体仅适用于域名，不适用于 IPv4/IPv6 字面量地址。
   const host = stripProxyHostTrailingDot(value);
   if (!host) {
     return false;
@@ -185,6 +192,7 @@ function isValidIpv4Address(value = '') {
 }
 
 function readCachedResolvedProxyHosts(host = '') {
+  // 读取时顺带清理过期缓存，减少写入路径负担。
   const key = stripProxyHostTrailingDot(host).toLowerCase();
   if (!key) {
     return [];
@@ -201,6 +209,7 @@ function readCachedResolvedProxyHosts(host = '') {
 }
 
 function writeCachedResolvedProxyHosts(host = '', ips = []) {
+  // 仅保留去重后的合法 IPv4 候选，保证探测行为稳定可复现。
   const key = stripProxyHostTrailingDot(host).toLowerCase();
   if (!key) {
     return;
@@ -1391,7 +1400,7 @@ function shouldEnableIpProxyLeakGuardForStatus(status = {}) {
     return false;
   }
   const reason = String(status?.reason || '').trim().toLowerCase();
-  // connectivity_failed 表示 PAC/代理接管已经下发，只是探测或目标站点失败。
+  // connectivity_failed 表示 PAC/代理接管已下发，只是探测或目标站点失败。
   // 此时继续启用 DNR 会把 chatgpt.com 变成 ERR_BLOCKED_BY_CLIENT，掩盖真实代理链路结果。
   return reason !== 'connectivity_failed';
 }
@@ -1522,7 +1531,7 @@ function parseProxyExitProbePayload(rawText = '', contentType = '') {
         return { ip, region };
       }
     } catch {
-      // fall through to regex parse
+      // 继续回落到正则解析分支
     }
   }
 
@@ -2015,7 +2024,7 @@ function createProbeNavigationErrorTracker(initialTabId = null) {
       try {
         chrome.webNavigation.onErrorOccurred.removeListener(listener);
       } catch {
-        // ignore remove listener failures
+        // 忽略移除监听器失败，不影响主流程
       }
     },
   };
@@ -2279,7 +2288,7 @@ async function probeExitInfoViaExecuteScript(tabId, timeoutMs = 10000, endpoints
               return { ip, region };
             }
           } catch {
-            // fall through to regex parse
+            // 继续回落到正则解析分支
           }
         }
 
@@ -2453,7 +2462,7 @@ async function detectIpProxyTargetReachabilityByPageContext(options = {}) {
       try {
         await chrome.tabs.remove(createdTabId);
       } catch {
-        // ignore tab close failures
+        // 忽略关闭标签页失败，不影响主流程
       }
     }
   }
@@ -2666,7 +2675,7 @@ async function detectProxyExitInfoByPageContext(options = {}) {
       try {
         await chrome.tabs.remove(createdProbeTabId);
       } catch {
-        // ignore tab close failures
+        // 忽略关闭标签页失败，不影响主流程
       }
     }
   }
@@ -3061,7 +3070,7 @@ async function clearIpProxyNetworkState() {
       );
     }
   } catch {
-    // ignore cache clear failures; proxy apply can still continue
+    // 忽略清缓存失败；代理应用流程仍可继续。
   }
 }
 
@@ -3072,7 +3081,7 @@ async function forceProxyConnectionDrainBeforeAuthSwitch() {
       scope: IP_PROXY_SETTINGS_SCOPE,
     });
   } catch {
-    // ignore direct mode switch failures
+    // 忽略直接模式切换失败
   }
   await new Promise((resolve) => setTimeout(resolve, 1200));
   await clearIpProxyNetworkState().catch(() => {});
@@ -3093,7 +3102,7 @@ async function applyIpProxySettingsFromState(state = {}, options = {}) {
     try {
       await clearIpProxySettings({ resetLastAppliedAuthSnapshot: true });
     } catch {
-      // ignore clear failures when already clear
+      // 已清空状态下忽略再次清理失败
     }
     await setIpProxyLeakGuardEnabled(false);
     const status = {
@@ -3141,7 +3150,7 @@ async function applyIpProxySettingsFromState(state = {}, options = {}) {
     try {
       await clearIpProxySettings({ resetLastAppliedAuthSnapshot: true });
     } catch {
-      // ignore clear failures
+      // 忽略清理失败
     }
     await setIpProxyLeakGuardEnabled(true);
     const status = {
@@ -3165,7 +3174,7 @@ async function applyIpProxySettingsFromState(state = {}, options = {}) {
     try {
       await clearIpProxySettings({ resetLastAppliedAuthSnapshot: true });
     } catch {
-      // ignore clear failures
+      // 忽略清理失败
     }
     await setIpProxyLeakGuardEnabled(true);
     const status = {
