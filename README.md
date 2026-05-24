@@ -1,40 +1,18 @@
 # FlowPilot
 
-`FlowPilot` is a Chrome/Edge side panel extension for the basic OpenAI account signup and OAuth handoff flow.
+`FlowPilot` 是一个浏览器侧边栏扩展项目。
 
-This trimmed version keeps the core OpenAI workflow and removes the `Kiro`, `Plus`, `PayPal`, `GoPay`, and `GPC` branches.
+本项目基于 [QLHazyCoder/FlowPilot](https://github.com/QLHazyCoder/FlowPilot) 的历史版本开发，并在此基础上进行了精简调整。
 
-## What remains
+## 项目说明
 
-- OpenAI signup flow in the side panel
-- CPA / SUB2API / Codex2API target selection
-- Email provider configuration
-- Phone verification settings
-- IP proxy settings
-- Contribution mode and account records
-- Step-by-step execution and auto-run
+- 当前仓库仅保留本项目实际开发所需内容
+- `README` 已改为中文说明
+- 与当前用途无关的介绍性内容已移除
 
-## What was removed
+## 本地加载
 
-- `Kiro` flow and related upload / authorize logic
-- `Plus` mode and payment branches
-- `PayPal`, `GoPay`, and `GPC` checkout helpers
-- Session-import branches that only served the removed paid flows
-
-## Load locally
-
-1. Open `chrome://extensions/` or `edge://extensions/`
-2. Enable developer mode
-3. Choose `Load unpacked`
-4. Select `E:\work\FlowPilot`
-
-## Current side panel behavior
-
-- Flow selector only shows `Codex / OpenAI`
-- Target selector still supports `CPA`, `SUB2API`, and `Codex2API`
-- Basic 11-step OpenAI flow is available in the panel
-
-## Notes
-
-- The extension still includes a large existing codebase around mail, proxy, and phone tooling.
-- Some internal compatibility flags may still mention disabled `Plus` capability, but the UI and active browser flow are already reduced to the basic OpenAI path.
+1. 打开 `chrome://extensions/` 或 `edge://extensions/`
+2. 开启开发者模式
+3. 选择“加载已解压的扩展程序”
+4. 选择 `E:\work\FlowPilot`
