@@ -1,6 +1,13 @@
 (function attachMultiPageFlowCapabilities(root, factory) {
   root.MultiPageFlowCapabilities = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createFlowCapabilitiesModule() {
+  /**
+   * Capability registry converts static flow metadata + current runtime state
+   * into actionable UI/runtime decisions:
+   * - which options can be selected,
+   * - whether current selection is valid,
+   * - how to auto-normalize invalid combinations.
+   */
   const rootScope = typeof self !== 'undefined' ? self : globalThis;
   const flowRegistryApi = rootScope.MultiPageFlowRegistry || {};
   const contributionRegistryApi = rootScope.MultiPageContributionRegistry || {};
@@ -15,11 +22,12 @@
   const VALID_OPENAI_TARGET_IDS = Array.isArray(flowRegistryApi.OPENAI_TARGET_IDS)
     ? flowRegistryApi.OPENAI_TARGET_IDS.slice()
     : ['cpa', 'sub2api', 'codex2api'];
-  const REGISTERED_FLOW_IDS = Array.isArray(flowRegistryApi.getRegisteredFlowIds?.())
-    ? flowRegistryApi.getRegisteredFlowIds().map((flowId) => String(flowId || '').trim().toLowerCase()).filter(Boolean)
-    : [DEFAULT_FLOW_ID];
+  const REGISTERED_FLOW_IDS = [DEFAULT_FLOW_ID];
   const REGISTERED_FLOW_ID_SET = new Set(REGISTERED_FLOW_IDS);
 
+  /**
+   * Shared capability fallback for flows that provide partial metadata.
+   */
   const DEFAULT_FLOW_CAPABILITIES = Object.freeze({
     supportsEmailSignup: true,
     supportsPhoneSignup: false,
@@ -32,34 +40,35 @@
     supportedTargetIds: [],
     supportsLuckmail: false,
     supportsOauthTimeoutBudget: false,
-    canSwitchFlow: true,
+    canSwitchFlow: false,
     stepDefinitionMode: 'default',
     targetSelectorLabel: '来源',
   });
 
-  const FLOW_CAPABILITIES = Object.freeze(
-    Object.fromEntries(
-      (typeof flowRegistryApi.getRegisteredFlowIds === 'function'
-        ? flowRegistryApi.getRegisteredFlowIds()
-        : [DEFAULT_FLOW_ID]
-      ).map((flowId) => [
-        flowId,
-        Object.freeze({
-          ...DEFAULT_FLOW_CAPABILITIES,
-          ...(typeof flowRegistryApi.getFlowCapabilities === 'function'
-            ? flowRegistryApi.getFlowCapabilities(flowId)
-            : {}),
-        }),
-      ])
-    )
-  );
+  /**
+   * Per-flow capability map. Built from registry when available.
+   */
+  const FLOW_CAPABILITIES = Object.freeze({
+    openai: Object.freeze({
+      ...DEFAULT_FLOW_CAPABILITIES,
+      ...(typeof flowRegistryApi.getFlowCapabilities === 'function'
+        ? flowRegistryApi.getFlowCapabilities('openai')
+        : {}),
+    }),
+  });
 
+  /**
+   * Baseline target capability fallback.
+   */
   const DEFAULT_TARGET_CAPABILITIES = Object.freeze({
     supportsPhoneSignup: true,
     requiresPhoneSignupWarning: false,
     supportedPlusAccountAccessStrategies: Object.freeze([PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH]),
   });
 
+  /**
+   * Keys that can affect capability reconciliation in settings updates.
+   */
   const MODE_SWITCH_RELEVANT_KEYS = Object.freeze([
     'activeFlowId',
     'accountContributionEnabled',
@@ -72,22 +81,19 @@
     'kiroTargetId',
   ]);
 
+  /**
+   * Target-specific behavior differences for openai flow.
+   */
   const OPENAI_TARGET_CAPABILITIES = Object.freeze({
     cpa: Object.freeze({
       supportsPhoneSignup: true,
       requiresPhoneSignupWarning: true,
-      supportedPlusAccountAccessStrategies: Object.freeze([
-        PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH,
-        PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION,
-      ]),
+      supportedPlusAccountAccessStrategies: Object.freeze([PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH]),
     }),
     sub2api: Object.freeze({
       supportsPhoneSignup: true,
       requiresPhoneSignupWarning: false,
-      supportedPlusAccountAccessStrategies: Object.freeze([
-        PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH,
-        PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION,
-      ]),
+      supportedPlusAccountAccessStrategies: Object.freeze([PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH]),
     }),
     codex2api: Object.freeze({
       supportsPhoneSignup: true,
@@ -96,6 +102,9 @@
     }),
   });
 
+  /**
+   * Delegates flow normalization to flow registry when possible.
+   */
   function normalizeFlowId(value = '', fallback = DEFAULT_FLOW_ID) {
     if (typeof flowRegistryApi.normalizeFlowId === 'function') {
       return flowRegistryApi.normalizeFlowId(value, fallback);
@@ -104,19 +113,29 @@
     return normalized || String(fallback || '').trim().toLowerCase() || DEFAULT_FLOW_ID;
   }
 
+  /**
+   * Restricts flow ids to currently supported runtime flows.
+   * Unknown values are intentionally coerced to default flow.
+   */
   function normalizeCapabilityFlowId(value = '', fallback = DEFAULT_FLOW_ID) {
     const normalized = String(value || '').trim().toLowerCase();
-    if (normalized) {
-      return normalized;
+    if (normalized === DEFAULT_FLOW_ID) {
+      return DEFAULT_FLOW_ID;
     }
     return normalizeFlowId(fallback, DEFAULT_FLOW_ID);
   }
 
+  /**
+   * Checks whether a flow id is currently active in capability registry.
+   */
   function isRegisteredFlowId(flowId = '') {
     const normalized = String(flowId || '').trim().toLowerCase();
     return Boolean(normalized) && REGISTERED_FLOW_ID_SET.has(normalized);
   }
 
+  /**
+   * Normalizes target ids and applies fallback when unsupported.
+   */
   function normalizeOpenAiTargetId(value = '', fallback = DEFAULT_OPENAI_TARGET_ID) {
     const normalized = String(value || '').trim().toLowerCase();
     if (VALID_OPENAI_TARGET_IDS.includes(normalized)) {
@@ -128,45 +147,34 @@
       : DEFAULT_OPENAI_TARGET_ID;
   }
 
+  /**
+   * Restricts signup method to {email, phone}.
+   */
   function normalizeSignupMethod(value = '') {
     return String(value || '').trim().toLowerCase() === SIGNUP_METHOD_PHONE
       ? SIGNUP_METHOD_PHONE
       : SIGNUP_METHOD_EMAIL;
   }
 
-  function normalizePlusAccountAccessStrategy(value = '') {
-    const normalized = String(value || '').trim().toLowerCase();
-    if (normalized === PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION) {
-      return PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION;
-    }
-    if (normalized === PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION) {
-      return PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION;
-    }
+  /**
+   * Plus mode strategy is currently hard-locked to oauth.
+   * Keep helpers for backward compatibility with old call sites.
+   */
+  function normalizePlusAccountAccessStrategy() {
     return PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH;
   }
 
-  function getPlusAccountSessionStrategyForTarget(targetId = '') {
-    const normalizedTargetId = String(targetId || '').trim().toLowerCase();
-    if (normalizedTargetId === 'sub2api') {
-      return PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION;
-    }
-    if (normalizedTargetId === 'cpa') {
-      return PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION;
-    }
+  function getPlusAccountSessionStrategyForTarget() {
     return PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH;
   }
 
-  function normalizePlusAccountAccessStrategyForTarget(value = '', targetId = '') {
-    const normalizedStrategy = normalizePlusAccountAccessStrategy(value);
-    if (
-      normalizedStrategy === PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION
-      || normalizedStrategy === PLUS_ACCOUNT_ACCESS_STRATEGY_CPA_CODEX_SESSION
-    ) {
-      return getPlusAccountSessionStrategyForTarget(targetId);
-    }
-    return normalizedStrategy;
+  function normalizePlusAccountAccessStrategyForTarget() {
+    return PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH;
   }
 
+  /**
+   * Deduplicates and normalizes target list from config/state payloads.
+   */
   function normalizeOpenAiTargetList(values = []) {
     if (!Array.isArray(values)) {
       return [];
@@ -184,6 +192,9 @@
     return normalized;
   }
 
+  /**
+   * Resolves display label for a target id.
+   */
   function getTargetLabel(flowId = DEFAULT_FLOW_ID, targetId = '') {
     if (
       isRegisteredFlowId(flowId)
@@ -204,6 +215,10 @@
     return normalized || String(targetId || '').trim();
   }
 
+  /**
+   * Factory that binds flow/target capability tables and exposes
+   * a full set of reconciliation + validation helpers.
+   */
   function createFlowCapabilityRegistry(deps = {}) {
     const {
       defaultFlowCapabilities = DEFAULT_FLOW_CAPABILITIES,
@@ -218,6 +233,12 @@
       })
       : null;
 
+    /**
+     * Returns normalized flow-level capabilities:
+     * - applies defaults,
+     * - merges registry entry,
+     * - injects adapter ids from contribution registry.
+     */
     function getFlowCapabilities(flowId) {
       const normalizedFlowId = normalizeCapabilityFlowId(flowId, defaultFlowId);
       const entry = flowCapabilities[normalizedFlowId] || null;
@@ -229,13 +250,9 @@
         : (Array.isArray(entry?.contributionAdapterIds)
           ? entry.contributionAdapterIds.map((value) => String(value || '').trim()).filter(Boolean)
           : []);
-      const supportedTargetIds = normalizedFlowId === 'openai'
-        ? normalizeOpenAiTargetList(
-          entry?.supportedTargetIds || defaultFlowCapabilities.supportedTargetIds
-        )
-        : (Array.isArray(entry?.supportedTargetIds)
-          ? entry.supportedTargetIds.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean)
-          : []);
+      const supportedTargetIds = normalizeOpenAiTargetList(
+        entry?.supportedTargetIds || defaultFlowCapabilities.supportedTargetIds
+      );
       return {
         ...defaultFlowCapabilities,
         ...(entry || {}),
@@ -245,6 +262,9 @@
       };
     }
 
+    /**
+     * Returns normalized target-level capability set.
+     */
     function getOpenAiTargetCapabilities(targetId) {
       const normalizedTargetId = normalizeOpenAiTargetId(targetId);
       return {
@@ -253,49 +273,23 @@
       };
     }
 
-    function normalizeRequestedTargetId(activeFlowId, state = {}, options = {}) {
-      if (activeFlowId === 'openai') {
-        return normalizeOpenAiTargetId(
-          options?.targetId
-          ?? options?.integrationTargetId
-          ?? options?.panelMode
-          ?? state?.openaiIntegrationTargetId
-          ?? state?.panelMode,
-          DEFAULT_OPENAI_TARGET_ID
-        );
-      }
-
-      const rawTargetId = activeFlowId === 'kiro'
-        ? (
-          options?.targetId
-          ?? state?.kiroTargetId
-          ?? flowRegistryApi.getDefaultTargetId?.(activeFlowId)
-          ?? ''
-        )
-        : (
-          options?.targetId
-          ?? state?.targetId
-          ?? state?.openaiIntegrationTargetId
-          ?? state?.panelMode
-          ?? state?.kiroTargetId
-          ?? flowRegistryApi.getDefaultTargetId?.(activeFlowId)
-          ?? ''
-        );
-
-      if (
-        isRegisteredFlowId(activeFlowId)
-        && typeof flowRegistryApi.normalizeTargetId === 'function'
-      ) {
-        return flowRegistryApi.normalizeTargetId(
-          activeFlowId,
-          rawTargetId,
-          flowRegistryApi.getDefaultTargetId?.(activeFlowId)
-        );
-      }
-
-      return String(rawTargetId || '').trim().toLowerCase();
+    /**
+     * Chooses requested target id from explicit options first, then state.
+     */
+    function normalizeRequestedTargetId(_activeFlowId, state = {}, options = {}) {
+      return normalizeOpenAiTargetId(
+        options?.targetId
+        ?? options?.integrationTargetId
+        ?? options?.panelMode
+        ?? state?.openaiIntegrationTargetId
+        ?? state?.panelMode,
+        DEFAULT_OPENAI_TARGET_ID
+      );
     }
 
+    /**
+     * Deduplicates changed key list from settings patch payload.
+     */
     function normalizeChangedKeys(values = []) {
       const list = Array.isArray(values) ? values : [];
       const seen = new Set();
@@ -311,6 +305,12 @@
       return normalized;
     }
 
+    /**
+     * Produces effective target id:
+     * 1) normalize incoming request,
+     * 2) respect schema-selected target when present,
+     * 3) fall back to stable default.
+     */
     function resolveEffectiveTargetId(activeFlowId, state = {}, requestedTargetId = DEFAULT_OPENAI_TARGET_ID) {
       if (!isRegisteredFlowId(activeFlowId)) {
         return normalizeRequestedTargetId(activeFlowId, state, {
@@ -326,20 +326,16 @@
           return targetId;
         }
       }
-      if (typeof flowRegistryApi.normalizeTargetId === 'function') {
-        return flowRegistryApi.normalizeTargetId(
-          activeFlowId,
-          activeFlowId === 'openai'
-            ? (state?.openaiIntegrationTargetId || state?.panelMode || requestedTargetId)
-            : (state?.kiroTargetId || requestedTargetId),
-          flowRegistryApi.getDefaultTargetId?.(activeFlowId)
-        );
-      }
-      return activeFlowId === 'openai'
-        ? normalizeOpenAiTargetId(requestedTargetId)
-        : String(requestedTargetId || '').trim().toLowerCase();
+      return normalizeOpenAiTargetId(requestedTargetId);
     }
 
+    /**
+     * Core capability resolver for sidepanel rendering and runtime guards.
+     * It consolidates:
+     * - flow + target capabilities,
+     * - runtime locks (auto-run/contribution/phone settings),
+     * - effective signup mode and visible settings groups.
+     */
     function resolveSidepanelCapabilities(options = {}) {
       const state = options?.state || {};
       const activeFlowId = normalizeCapabilityFlowId(
@@ -352,36 +348,28 @@
         state,
         options
       );
-      const supportedTargetIds = activeFlowId === 'openai'
-        ? normalizeOpenAiTargetList(flowState.supportedTargetIds)
-        : (Array.isArray(flowState.supportedTargetIds)
-          ? flowState.supportedTargetIds.slice()
-          : []);
+      const supportedTargetIds = normalizeOpenAiTargetList(flowState.supportedTargetIds);
       const targetSupported = supportedTargetIds.length === 0
         ? true
         : supportedTargetIds.includes(requestedTargetId);
       const effectiveTargetId = targetSupported
         ? requestedTargetId
         : (supportedTargetIds[0] || requestedTargetId);
-      const targetState = activeFlowId === 'openai'
-        ? getOpenAiTargetCapabilities(effectiveTargetId)
-        : defaultTargetCapabilities;
+      const targetState = getOpenAiTargetCapabilities(effectiveTargetId);
       const runtimeLocks = {
         autoRunLocked: Boolean(options?.autoRunLocked ?? state?.autoRunLocked),
         accountContribution: Boolean(flowState.supportsAccountContribution) && Boolean(state?.accountContributionEnabled),
-        phoneVerificationEnabled: activeFlowId === 'openai' && flowState.supportsPhoneVerificationSettings && Boolean(state?.phoneVerificationEnabled),
-        plusModeEnabled: activeFlowId === 'openai' && flowState.supportsPlusMode && Boolean(state?.plusModeEnabled),
+        phoneVerificationEnabled: Boolean(flowState.supportsPhoneVerificationSettings) && Boolean(state?.phoneVerificationEnabled),
+        plusModeEnabled: false,
         settingsMenuLocked: Boolean(options?.settingsMenuLocked ?? state?.settingsMenuLocked),
       };
       const effectiveSignupMethods = [];
       if (flowState.supportsEmailSignup !== false) {
         effectiveSignupMethods.push(SIGNUP_METHOD_EMAIL);
       }
-      const canSelectPhoneSignup = activeFlowId === 'openai'
-        && Boolean(flowState.supportsPhoneSignup)
+      const canSelectPhoneSignup = Boolean(flowState.supportsPhoneSignup)
         && Boolean(targetState.supportsPhoneSignup)
         && runtimeLocks.phoneVerificationEnabled
-        && !runtimeLocks.plusModeEnabled
         && !runtimeLocks.accountContribution;
       if (canSelectPhoneSignup) {
         effectiveSignupMethods.push(SIGNUP_METHOD_PHONE);
@@ -397,37 +385,6 @@
         : (effectiveSignupMethods.includes(SIGNUP_METHOD_EMAIL)
           ? SIGNUP_METHOD_EMAIL
           : effectiveSignupMethods[0]);
-      const requestedPlusAccountAccessStrategy = normalizePlusAccountAccessStrategyForTarget(
-        options?.plusAccountAccessStrategy ?? state?.plusAccountAccessStrategy,
-        effectiveTargetId
-      );
-      const targetPlusAccountAccessStrategies = (Array.isArray(targetState.supportedPlusAccountAccessStrategies)
-        && targetState.supportedPlusAccountAccessStrategies.length > 0
-        ? targetState.supportedPlusAccountAccessStrategies
-        : [PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH])
-        .map(normalizePlusAccountAccessStrategy)
-        .filter((strategy, index, strategies) => strategy && strategies.indexOf(strategy) === index);
-      const availablePlusAccountAccessStrategies = activeFlowId === 'openai'
-        && Boolean(flowState.supportsPlusMode)
-        && Boolean(runtimeLocks.plusModeEnabled)
-        && effectiveSignupMethod === SIGNUP_METHOD_EMAIL
-        ? (runtimeLocks.accountContribution
-          ? [PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION]
-          : targetPlusAccountAccessStrategies)
-        : [PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH];
-      const effectivePlusAccountAccessStrategy = runtimeLocks.accountContribution
-        && runtimeLocks.plusModeEnabled
-        && effectiveSignupMethod === SIGNUP_METHOD_EMAIL
-        ? PLUS_ACCOUNT_ACCESS_STRATEGY_SUB2API_CODEX_SESSION
-        : availablePlusAccountAccessStrategies.includes(requestedPlusAccountAccessStrategy)
-        ? requestedPlusAccountAccessStrategy
-        : PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH;
-      const canEditPlusAccountAccessStrategy = activeFlowId === 'openai'
-        && Boolean(flowState.supportsPlusMode)
-        && Boolean(runtimeLocks.plusModeEnabled)
-        && effectiveSignupMethod === SIGNUP_METHOD_EMAIL
-        && !runtimeLocks.accountContribution
-        && availablePlusAccountAccessStrategies.length > 1;
       const visibleGroupIds = typeof flowRegistryApi.getVisibleGroupIds === 'function'
         && isRegisteredFlowId(activeFlowId)
         ? flowRegistryApi.getVisibleGroupIds(activeFlowId, effectiveTargetId)
@@ -436,14 +393,14 @@
       return {
         activeFlowId,
         canShowContributionMode: Boolean(flowState.supportsAccountContribution),
-        canShowLuckmail: activeFlowId === 'openai' && Boolean(flowState.supportsLuckmail),
-        canShowPhoneSettings: activeFlowId === 'openai' && Boolean(flowState.supportsPhoneVerificationSettings),
-        canShowPlusSettings: activeFlowId === 'openai' && Boolean(flowState.supportsPlusMode),
+        canShowLuckmail: Boolean(flowState.supportsLuckmail),
+        canShowPhoneSettings: Boolean(flowState.supportsPhoneVerificationSettings),
+        canShowPlusSettings: false,
         canSwitchFlow: Boolean(flowState.canSwitchFlow),
-        canEditPlusAccountAccessStrategy,
+        canEditPlusAccountAccessStrategy: false,
         canUsePhoneSignup: canSelectPhoneSignup,
         canUseSelectedTarget: targetSupported,
-        effectivePlusAccountAccessStrategy,
+        effectivePlusAccountAccessStrategy: PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH,
         effectivePanelMode: effectiveTargetId,
         effectiveSignupMethod,
         effectiveSignupMethods,
@@ -451,11 +408,11 @@
         flowCapabilities: flowState,
         panelCapabilities: targetState,
         panelMode: effectiveTargetId,
-        requestedPlusAccountAccessStrategy,
+        requestedPlusAccountAccessStrategy: PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH,
         requestedSignupMethod,
         requestedTargetId,
         runtimeLocks,
-        availablePlusAccountAccessStrategies,
+        availablePlusAccountAccessStrategies: [PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH],
         shouldWarnCpaPhoneSignup: effectiveSignupMethod === SIGNUP_METHOD_PHONE
           && Boolean(targetState.requiresPhoneSignupWarning),
         stepDefinitionOptions: {
@@ -463,8 +420,8 @@
           integrationTargetId: effectiveTargetId,
           panelMode: effectiveTargetId,
           targetId: effectiveTargetId,
-          plusAccountAccessStrategy: effectivePlusAccountAccessStrategy,
-          plusModeEnabled: runtimeLocks.plusModeEnabled,
+          plusAccountAccessStrategy: PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH,
+          plusModeEnabled: false,
           signupMethod: effectiveSignupMethod,
         },
         supportedPanelModes: supportedTargetIds,
@@ -475,6 +432,9 @@
       };
     }
 
+    /**
+     * Converts phone-signup denial reason into a deterministic error object.
+     */
     function buildPhoneSignupValidationError(capabilityState = {}) {
       const flowState = capabilityState.flowCapabilities || {};
       const targetState = capabilityState.targetCapabilities || {};
@@ -498,12 +458,6 @@
           message: '请先开启接码设置后再使用手机号注册。',
         };
       }
-      if (runtimeLocks.plusModeEnabled) {
-        return {
-          code: 'phone_signup_plus_mode_locked',
-          message: 'Plus 模式开启时不能使用手机号注册。',
-        };
-      }
       if (runtimeLocks.accountContribution) {
         return {
           code: 'phone_signup_contribution_mode_locked',
@@ -516,6 +470,10 @@
       };
     }
 
+    /**
+     * Validates whether current state can start auto-run directly.
+     * Returns both errors and resolved capability state for caller reuse.
+     */
     function validateAutoRunStart(options = {}) {
       const state = options?.state || {};
       const capabilityState = resolveSidepanelCapabilities(options);
@@ -532,10 +490,10 @@
         });
       }
 
-      if (Boolean(state?.plusModeEnabled) && !capabilityState.flowCapabilities?.supportsPlusMode) {
+      if (Boolean(state?.plusModeEnabled)) {
         errors.push({
           code: 'plus_mode_unsupported',
-          message: '当前 flow 不支持 Plus 模式。',
+          message: '当前版本已移除 Plus 模式。',
         });
       }
 
@@ -560,6 +518,10 @@
       };
     }
 
+    /**
+     * Validates settings mutation and returns normalized correction payload.
+     * This method is used to self-heal unsupported combinations after toggles.
+     */
     function validateModeSwitch(options = {}) {
       const state = options?.state || {};
       const changedKeys = normalizeChangedKeys(
@@ -583,18 +545,20 @@
       ) {
         normalizedUpdates.panelMode = capabilityState.effectiveTargetId;
         normalizedUpdates.openaiIntegrationTargetId = capabilityState.effectiveTargetId;
-        normalizedUpdates.kiroTargetId = capabilityState.effectiveTargetId;
+        normalizedUpdates.kiroTargetId = DEFAULT_FLOW_ID === 'kiro' ? capabilityState.effectiveTargetId : DEFAULT_OPENAI_TARGET_ID;
         errors.push({
           code: 'panel_mode_unsupported',
           message: `当前 flow 不支持 ${getTargetLabel(capabilityState.activeFlowId, capabilityState.requestedTargetId)} 来源。`,
         });
       }
 
-      if (changedKeySet.has('plusModeEnabled') && Boolean(state?.plusModeEnabled) && !flowState.supportsPlusMode) {
+      if (changedKeySet.has('plusModeEnabled') && Boolean(state?.plusModeEnabled)) {
         normalizedUpdates.plusModeEnabled = false;
+        normalizedUpdates.plusPaymentMethod = 'paypal';
+        normalizedUpdates.plusAccountAccessStrategy = PLUS_ACCOUNT_ACCESS_STRATEGY_OAUTH;
         errors.push({
           code: 'plus_mode_unsupported',
-          message: '当前 flow 不支持 Plus 模式。',
+          message: '当前版本已移除 Plus 模式。',
         });
       }
 
@@ -640,10 +604,16 @@
       };
     }
 
+    /**
+     * Lightweight query helper used by callers that only need phone flag.
+     */
     function canUsePhoneSignup(state = {}) {
       return resolveSidepanelCapabilities({ state }).canUsePhoneSignup;
     }
 
+    /**
+     * Returns final signup method after capability reconciliation.
+     */
     function resolveSignupMethod(state = {}, signupMethod = undefined) {
       return resolveSidepanelCapabilities({
         signupMethod,

@@ -122,9 +122,6 @@
     'gmail-mail',
     'mail-2925',
     'inbucket-mail',
-    'plus-checkout',
-    'kiro-register-page',
-    'kiro-desktop-authorize',
   ]);
 
   function normalizeHostname(hostname = '') {
@@ -141,26 +138,6 @@
       || normalizedHost.endsWith(`.${normalizedFamily}`)
       || normalizedHost.startsWith(`${normalizedFamily}.`)
       || normalizedHost.includes(`.${normalizedFamily}.`);
-  }
-
-  function isKiroWebHost(hostname = '') {
-    const normalized = normalizeHostname(hostname);
-    return normalized === 'app.kiro.dev'
-      || normalized === 'kiro.dev';
-  }
-
-  function isKiroAwsAuthHost(hostname = '') {
-    const normalized = normalizeHostname(hostname);
-    return normalized === 'view.awsapps.com'
-      || normalized === 'login.awsapps.com'
-      || matchesNamedHostFamily(normalized, 'signin.aws')
-      || matchesNamedHostFamily(normalized, 'profile.aws')
-      || normalized === 'amazonaws.com'
-      || normalized.endsWith('.amazonaws.com');
-  }
-
-  function isKiroRegisterHost(hostname = '') {
-    return isKiroWebHost(hostname) || isKiroAwsAuthHost(hostname);
   }
 
   function getRuntimeSourceDefinitions() {
@@ -329,17 +306,6 @@
               || candidate.pathname === '/admin'
               || candidate.pathname === '/'
             );
-        case 'plus-checkout':
-          return candidate.hostname === 'chatgpt.com'
-            && candidate.pathname.startsWith('/checkout/');
-        case 'paypal-flow':
-          return candidate.hostname.endsWith('paypal.com');
-        case 'gopay-flow':
-          return /gopay|gojek/i.test(candidate.hostname);
-        case 'kiro-register-page':
-          return isKiroRegisterHost(candidate.hostname);
-        case 'kiro-desktop-authorize':
-          return isKiroAwsAuthHost(candidate.hostname);
         default:
           return false;
       }
@@ -362,7 +328,6 @@
       if (normalizedHostname === 'www.icloud.com' || normalizedHostname === 'www.icloud.com.cn') return 'icloud-mail';
       if (normalizedUrl.includes('duckduckgo.com/email/settings/autofill')) return 'duck-mail';
       if (normalizedUrl.includes('2925.com')) return 'mail-2925';
-      if (isKiroRegisterHost(normalizedHostname)) return 'kiro-register-page';
       if (isSignupEntryHost(normalizedHostname)) return 'chatgpt';
       return 'unknown-source';
     }

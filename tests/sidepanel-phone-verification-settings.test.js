@@ -164,6 +164,31 @@ test('sidepanel loads SMS country lists silently during startup fallback', () =>
   assert.doesNotMatch(sidepanelSource, /console\.error\('加载 (?:HeroSMS|5sim|NexSMS) 国家列表失败：'/);
 });
 
+test('restoreState refreshes active SMS country lists after startup fallback', () => {
+  const restoreState = extractFunction('restoreState');
+
+  assert.match(
+    restoreState,
+    /const restoredPhoneSmsProvider = normalizePhoneSmsProvider\(\s*selectPhoneSmsProvider\?\.value \|\| latestState\?\.phoneSmsProvider\s*\);/
+  );
+  assert.match(
+    restoreState,
+    /await Promise\.allSettled\(\[\s*loadHeroSmsCountries\(\{ silent: true \}\),\s*loadFiveSimCountries\(\{ silent: true \}\),\s*\]\);/s
+  );
+  assert.match(
+    restoreState,
+    /await loadHeroSmsCountries\(\{ silent: true \}\)\.catch\(\(\) => \{ \}\);/
+  );
+  assert.match(
+    restoreState,
+    /await loadNexSmsCountries\(\)\.catch\(\(\) => \{ \}\);/
+  );
+  assert.match(restoreState, /applyHeroSmsFallbackSelection\(/);
+  assert.match(restoreState, /applyFiveSimCountrySelection\(/);
+  assert.match(restoreState, /applyNexSmsCountrySelection\(/);
+  assert.match(restoreState, /updateHeroSmsPlatformDisplay\(\);/);
+});
+
 test('HeroSMS country parser accepts keyed country maps from the live API', () => {
   const api = new Function(`
 ${extractFunction('normalizeHeroSmsCountryPayloadEntries')}
@@ -483,7 +508,7 @@ test('hero sms country helpers keep empty summary state and expose removable ord
   );
 
   const api = new Function(`
-const HERO_SMS_COUNTRY_SELECTION_MAX = 3;
+const HERO_SMS_COUNTRY_SELECTION_MAX = 20;
 const btnHeroSmsCountryMenu = { textContent: '' };
 function isFiveSimProviderSelected() { return false; }
 function normalizeFiveSimCountryFallbackList(value = []) { return Array.isArray(value) ? value : []; }
@@ -493,7 +518,48 @@ return { btnHeroSmsCountryMenu, updateHeroSmsCountryMenuSummary };
 `)();
 
   api.updateHeroSmsCountryMenuSummary([]);
-  assert.equal(api.btnHeroSmsCountryMenu.textContent, '\u672a\u9009\u62e9 (0/3)');
+  assert.equal(api.btnHeroSmsCountryMenu.textContent, '\u672a\u9009\u62e9 (0/20)');
+});
+
+test('hero sms country selection keeps more than three selected countries', () => {
+  const api = new Function(`
+const PHONE_SMS_PROVIDER_HERO_SMS = 'hero-sms';
+const PHONE_SMS_PROVIDER_FIVE_SIM = '5sim';
+const PHONE_SMS_PROVIDER_NEXSMS = 'nexsms';
+const HERO_SMS_COUNTRY_SELECTION_MAX = 20;
+const FIVE_SIM_COUNTRY_SELECTION_MAX = 10;
+const NEX_SMS_COUNTRY_SELECTION_MAX = 10;
+let heroSmsCountrySelectionOrder = [52, 6, 187, 16];
+const selectHeroSmsCountry = {
+  multiple: true,
+  options: [
+    { value: '52', selected: true },
+    { value: '6', selected: true },
+    { value: '187', selected: true },
+    { value: '16', selected: true },
+  ],
+};
+const selectHeroSmsCountryFallback = null;
+function normalizePhoneSmsProvider(value = '') { return String(value || '').trim().toLowerCase() || PHONE_SMS_PROVIDER_HERO_SMS; }
+function getSelectedPhoneSmsProvider() { return PHONE_SMS_PROVIDER_HERO_SMS; }
+function normalizePhoneSmsCountryId(value) {
+  const parsed = Math.floor(Number(value));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+function renderHeroSmsCountryFallbackOrder() {}
+function renderHeroSmsCountryChoiceButtons() {}
+function getHeroSmsCountryLabelById(id) { return 'Country #' + id; }
+${extractFunction('getPhoneSmsCountrySelectionMax')}
+${extractFunction('syncHeroSmsFallbackSelectionOrderFromSelect')}
+return { syncHeroSmsFallbackSelectionOrderFromSelect };
+`)();
+
+  const selected = api.syncHeroSmsFallbackSelectionOrderFromSelect({
+    enforceMax: true,
+    ensureDefault: false,
+  });
+
+  assert.deepStrictEqual(selected.map((country) => country.id), [52, 6, 187, 16]);
 });
 
 test('live phone country sources are not hard-filtered down to the reduced country whitelist', () => {

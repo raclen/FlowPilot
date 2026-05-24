@@ -1374,7 +1374,7 @@ test('phone verification helper retries with HeroSMS getNumberV2 when getNumber 
       }
       throw new Error(`Unexpected HeroSMS action: ${action}`);
     },
-    getState: async () => ({ heroSmsApiKey: 'demo-key', heroSmsCountryId: 16 }),
+    getState: async () => ({ heroSmsApiKey: 'demo-key', heroSmsCountryId: 16, heroSmsMaxPrice: '0.1' }),
     sendToContentScriptResilient: async () => ({}),
     setState: async () => {},
     sleepWithStop: async () => {},
@@ -1384,6 +1384,7 @@ test('phone verification helper retries with HeroSMS getNumberV2 when getNumber 
   const activation = await helpers.requestPhoneActivation({
     heroSmsApiKey: 'demo-key',
     heroSmsCountryId: 16,
+    heroSmsMaxPrice: '0.1',
   });
 
   assert.deepStrictEqual(activation, {
@@ -1401,12 +1402,12 @@ test('phone verification helper retries with HeroSMS getNumberV2 when getNumber 
   assert.equal(requests[0].searchParams.get('country'), '16');
   assert.equal(requests[1].searchParams.get('action'), 'getNumber');
   assert.equal(requests[1].searchParams.get('country'), '16');
-  assert.equal(requests[1].searchParams.get('maxPrice'), '0.08');
-  assert.equal(requests[1].searchParams.get('fixedPrice'), 'true');
+  assert.equal(requests[1].searchParams.get('maxPrice'), '0.1');
+  assert.equal(requests[1].searchParams.get('fixedPrice'), null);
   assert.equal(requests[2].searchParams.get('action'), 'getNumberV2');
   assert.equal(requests[2].searchParams.get('country'), '16');
-  assert.equal(requests[2].searchParams.get('maxPrice'), '0.08');
-  assert.equal(requests[2].searchParams.get('fixedPrice'), 'true');
+  assert.equal(requests[2].searchParams.get('maxPrice'), '0.1');
+  assert.equal(requests[2].searchParams.get('fixedPrice'), null);
 });
 
 test('phone verification helper applies ordered fallback countries when primary country has no numbers', async () => {
@@ -1578,7 +1579,7 @@ test('phone verification helper retries acquisition rounds when at least one cou
 
       throw new Error(`Unexpected HeroSMS action: ${action} @ country ${country}`);
     },
-    getState: async () => ({ heroSmsApiKey: 'demo-key' }),
+    getState: async () => ({ heroSmsApiKey: 'demo-key', heroSmsMaxPrice: '0.06' }),
     sendToContentScriptResilient: async () => ({}),
     setState: async () => {},
     sleepWithStop: async (ms) => {
@@ -1796,14 +1797,17 @@ test('phone verification helper refreshes maxPrice when HeroSMS returns WRONG_MA
       }
       throw new Error(`Unexpected HeroSMS action: ${action}`);
     },
-    getState: async () => ({ heroSmsApiKey: 'demo-key' }),
+    getState: async () => ({ heroSmsApiKey: 'demo-key', heroSmsMaxPrice: '0.1' }),
     sendToContentScriptResilient: async () => ({}),
     setState: async () => {},
     sleepWithStop: async () => {},
     throwIfStopped: () => {},
   });
 
-  const activation = await helpers.requestPhoneActivation({ heroSmsApiKey: 'demo-key' });
+  const activation = await helpers.requestPhoneActivation({
+    heroSmsApiKey: 'demo-key',
+    heroSmsMaxPrice: '0.1',
+  });
 
   assert.deepStrictEqual(activation, {
     activationId: '123456',
@@ -1817,10 +1821,11 @@ test('phone verification helper refreshes maxPrice when HeroSMS returns WRONG_MA
   assert.equal(requests.length, 3);
   assert.equal(requests[0].searchParams.get('action'), 'getPrices');
   assert.equal(requests[1].searchParams.get('action'), 'getNumber');
-  assert.equal(requests[1].searchParams.get('maxPrice'), '0.08');
+  assert.equal(requests[1].searchParams.get('maxPrice'), '0.1');
+  assert.equal(requests[1].searchParams.get('fixedPrice'), null);
   assert.equal(requests[2].searchParams.get('action'), 'getNumber');
   assert.equal(requests[2].searchParams.get('maxPrice'), '0.09');
-  assert.equal(requests[2].searchParams.get('fixedPrice'), 'true');
+  assert.equal(requests[2].searchParams.get('fixedPrice'), null);
 });
 
 test('phone verification helper climbs price tiers when NO_NUMBERS is returned at lower prices', async () => {
@@ -7926,17 +7931,11 @@ test('phone verification helper parses currency-formatted HeroSMS tiers and retr
 
       if (action === 'getNumber') {
         if (country === '52') {
-          if (maxPrice === '0.05') {
+          if (maxPrice === '0.12') {
             thailandAcquireIndex += 1;
             return {
               ok: true,
               text: async () => `ACCESS_NUMBER:52low${thailandAcquireIndex}:66950000${thailandAcquireIndex}`,
-            };
-          }
-          if (maxPrice === '0.0942') {
-            return {
-              ok: true,
-              text: async () => 'ACCESS_NUMBER:52mid1:66954443322',
             };
           }
         }
@@ -8011,7 +8010,7 @@ test('phone verification helper parses currency-formatted HeroSMS tiers and retr
   const getNumberEntries = requests
     .filter((requestUrl) => requestUrl.searchParams.get('action') === 'getNumber')
     .map((requestUrl) => `${requestUrl.searchParams.get('country')}:${requestUrl.searchParams.get('maxPrice') || ''}`);
-  assert.deepStrictEqual(getNumberEntries, ['52:0.05', '52:0.0942']);
+  assert.deepStrictEqual(getNumberEntries, ['52:0.12', '52:0.12', '16:0.12']);
 });
 
 test('phone verification helper prefers manually selected activation before automatic reuse/new acquisition', async () => {

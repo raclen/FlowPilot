@@ -1,6 +1,11 @@
 (function attachBackgroundMessageRouter(root, factory) {
   root.MultiPageBackgroundMessageRouter = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundMessageRouterModule() {
+  /**
+   * Message router is the background orchestration entry for sidepanel/content
+   * messages. It wires dependency-injected actions and exposes a single routing
+   * surface while keeping business logic in helper modules.
+   */
   function createMessageRouter(deps = {}) {
     const {
       addLog,
@@ -193,6 +198,9 @@
       verifyHotmailAccount,
     } = deps;
 
+    /**
+     * Normalizes flow id from message payloads and aligns with flow registry.
+     */
     function normalizeMessageFlowId(value = '', fallback = 'openai') {
       const rootScope = typeof self !== 'undefined' ? self : globalThis;
       if (typeof rootScope.MultiPageFlowRegistry?.normalizeFlowId === 'function') {
@@ -206,6 +214,10 @@
       return normalized;
     }
 
+    /**
+     * Normalizes target id from message payloads.
+     * For unknown values it derives a deterministic fallback by flow.
+     */
     function normalizeMessageTargetId(flowId, targetId = '', fallback = '') {
       const rootScope = typeof self !== 'undefined' ? self : globalThis;
       if (typeof rootScope.MultiPageFlowRegistry?.normalizeTargetId === 'function') {
@@ -217,10 +229,16 @@
       return String(targetId || fallbackSourceId).trim().toLowerCase() || fallbackSourceId;
     }
 
+    /**
+     * Keeps backward compatibility with older "panelMode" based routing.
+     */
     function mapAutoRunTargetIdToPanelMode(targetId = '', fallback = 'cpa') {
       return String(targetId || fallback || 'cpa').trim().toLowerCase() || 'cpa';
     }
 
+    /**
+     * Builds normalized flow/target patch used before auto-run starts.
+     */
     function buildAutoRunFlowStateUpdates(payload = {}) {
       const hasActiveFlowId = Object.prototype.hasOwnProperty.call(payload, 'activeFlowId');
       const hasTargetId = Object.prototype.hasOwnProperty.call(payload, 'targetId');

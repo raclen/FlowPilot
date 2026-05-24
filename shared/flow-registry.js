@@ -1,14 +1,24 @@
 (function attachMultiPageFlowRegistry(root, factory) {
   root.MultiPageFlowRegistry = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createFlowRegistryModule() {
+  /**
+   * Flow registry is the single source of truth for:
+   * 1) flow and target metadata,
+   * 2) sidepanel settings group visibility,
+   * 3) runtime source / driver registration.
+   *
+   * Current product version keeps only the `openai` flow active.
+   * Most normalizers intentionally converge unknown input to openai defaults.
+   */
   const DEFAULT_FLOW_ID = 'openai';
   const DEFAULT_OPENAI_TARGET_ID = 'cpa';
-  const DEFAULT_KIRO_TARGET_ID = 'kiro-rs';
-  const DEFAULT_KIRO_PUBLICATION_TARGET_ID = 'kiro-rs';
-  const DEFAULT_KIRO_RS_URL = '';
   const OPENAI_TARGET_IDS = Object.freeze(['cpa', 'sub2api', 'codex2api']);
   const SHARED_SERVICE_IDS = Object.freeze(['account', 'email', 'proxy']);
 
+  /**
+   * Baseline capability contract shared across all flows.
+   * Individual flow entries can override any field in this object.
+   */
   const DEFAULT_FLOW_CAPABILITIES = Object.freeze({
     supportsEmailSignup: true,
     supportsPhoneSignup: false,
@@ -21,11 +31,15 @@
     supportedTargetIds: [],
     supportsLuckmail: false,
     supportsOauthTimeoutBudget: false,
-    canSwitchFlow: true,
+    canSwitchFlow: false,
     stepDefinitionMode: 'default',
     targetSelectorLabel: '来源',
   });
 
+  /**
+   * Deep-freezes registry definitions so they stay immutable at runtime.
+   * This prevents accidental mutation from UI/runtime integration code.
+   */
   function freezeDeep(value) {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) {
       return value;
@@ -36,6 +50,10 @@
     return Object.freeze(value);
   }
 
+  /**
+   * Static flow metadata table.
+   * It bundles sidepanel groups, runtime page sources and driver command maps.
+   */
   const FLOW_DEFINITIONS = freezeDeep({
     openai: {
       id: 'openai',
@@ -45,7 +63,6 @@
         ...DEFAULT_FLOW_CAPABILITIES,
         supportsPhoneSignup: true,
         supportsPhoneVerificationSettings: true,
-        supportsPlusMode: true,
         supportsContributionMode: true,
         supportsAccountContribution: true,
         supportsOpenAiOAuthContribution: true,
@@ -53,10 +70,10 @@
         supportedTargetIds: [...OPENAI_TARGET_IDS],
         supportsLuckmail: true,
         supportsOauthTimeoutBudget: true,
-        stepDefinitionMode: 'openai-dynamic',
+        canSwitchFlow: false,
+        stepDefinitionMode: 'openai-basic',
       },
       baseGroups: [
-        'openai-plus',
         'openai-phone',
         'openai-oauth',
         'openai-step6',
@@ -133,33 +150,6 @@
           driverId: 'content/sub2api-panel',
           cleanupScopes: [],
         },
-        'plus-checkout': {
-          flowId: 'openai',
-          kind: 'flow-page',
-          label: 'Plus Checkout',
-          readyPolicy: 'top-frame-only',
-          family: 'plus-checkout-family',
-          driverId: 'content/plus-checkout',
-          cleanupScopes: [],
-        },
-        'paypal-flow': {
-          flowId: 'openai',
-          kind: 'flow-page',
-          label: 'PayPal 授权页',
-          readyPolicy: 'allow-child-frame',
-          family: 'paypal-flow-family',
-          driverId: 'content/paypal-flow',
-          cleanupScopes: [],
-        },
-        'gopay-flow': {
-          flowId: 'openai',
-          kind: 'flow-page',
-          label: 'GoPay 授权页',
-          readyPolicy: 'allow-child-frame',
-          family: 'gopay-flow-family',
-          driverId: 'content/gopay-flow',
-          cleanupScopes: [],
-        },
       },
       driverDefinitions: {
         'content/signup-page': {
@@ -189,133 +179,14 @@
           sourceId: 'platform-panel',
           commands: ['platform-verify', 'fetch-oauth-url'],
         },
-        'content/plus-checkout': {
-          sourceId: 'plus-checkout',
-          commands: [
-            'plus-checkout-create',
-            'paypal-hosted-openai-checkout',
-            'plus-checkout-billing',
-            'plus-checkout-return',
-          ],
-        },
-        'content/paypal-flow': {
-          sourceId: 'paypal-flow',
-          commands: [
-            'paypal-approve',
-            'paypal-hosted-email',
-            'paypal-hosted-card',
-            'paypal-hosted-create-account',
-            'paypal-hosted-review',
-          ],
-        },
-        'content/gopay-flow': {
-          sourceId: 'gopay-flow',
-          commands: ['gopay-subscription-confirm'],
-        },
-      },
-    },
-    kiro: {
-      id: 'kiro',
-      label: 'Kiro',
-      services: ['account', 'email', 'proxy'],
-      capabilities: {
-        ...DEFAULT_FLOW_CAPABILITIES,
-        supportsAccountContribution: true,
-        contributionAdapterIds: ['kiro-builder-id'],
-        supportedTargetIds: [DEFAULT_KIRO_TARGET_ID],
-        stepDefinitionMode: 'kiro',
-      },
-      baseGroups: [
-        'kiro-runtime-status',
-      ],
-      targets: {
-        'kiro-rs': {
-          id: 'kiro-rs',
-          label: 'kiro.rs',
-          groups: ['kiro-target-kiro-rs'],
-        },
-      },
-      publicationTargets: {
-        'kiro-rs': {
-          id: 'kiro-rs',
-          label: 'kiro.rs',
-        },
-      },
-      runtimeSources: {
-        'kiro-register-page': {
-          flowId: 'kiro',
-          kind: 'flow-page',
-          label: 'Kiro 注册页',
-          readyPolicy: 'top-frame-only',
-          family: 'kiro-register-page-family',
-          driverId: 'content/kiro/register-page',
-          cleanupScopes: [],
-        },
-        'kiro-desktop-authorize': {
-          flowId: 'kiro',
-          kind: 'flow-page',
-          label: 'Kiro 桌面授权页',
-          readyPolicy: 'top-frame-only',
-          family: 'kiro-desktop-authorize-family',
-          driverId: 'content/kiro/desktop-authorize-page',
-          cleanupScopes: [],
-        },
-        'kiro-rs-admin': {
-          flowId: 'kiro',
-          kind: 'virtual-page',
-          label: 'kiro.rs Admin',
-          readyPolicy: 'disabled',
-          family: 'kiro-rs-admin-family',
-          driverId: null,
-          cleanupScopes: [],
-        },
-      },
-      driverDefinitions: {
-        'content/kiro/register-page': {
-          sourceId: 'kiro-register-page',
-          commands: [
-            'kiro-open-register-page',
-            'kiro-submit-email',
-            'kiro-submit-name',
-            'kiro-submit-verification-code',
-            'kiro-submit-password',
-            'kiro-complete-register-consent',
-          ],
-        },
-        'content/kiro/desktop-authorize-page': {
-          sourceId: 'kiro-desktop-authorize',
-          commands: [
-            'kiro-complete-desktop-authorize',
-          ],
-        },
-        'background/kiro-register': {
-          sourceId: 'kiro-register-page',
-          commands: [
-            'kiro-open-register-page',
-            'kiro-submit-email',
-            'kiro-submit-name',
-            'kiro-submit-verification-code',
-            'kiro-submit-password',
-            'kiro-complete-register-consent',
-          ],
-        },
-        'background/kiro-desktop-authorize': {
-          sourceId: 'kiro-desktop-authorize',
-          commands: [
-            'kiro-start-desktop-authorize',
-            'kiro-complete-desktop-authorize',
-          ],
-        },
-        'background/kiro-publisher-kiro-rs': {
-          sourceId: 'kiro-rs-admin',
-          commands: [
-            'kiro-upload-credential',
-          ],
-        },
       },
     },
   });
 
+  /**
+   * Sidepanel settings schema fragments keyed by group id.
+   * `getVisibleGroupIds` composes these groups by flow + target + shared services.
+   */
   const SETTINGS_GROUP_DEFINITIONS = freezeDeep({
     'service-account': {
       id: 'service-account',
@@ -353,11 +224,6 @@
       label: 'Codex2API 来源',
       rowIds: ['row-codex2api-url', 'row-codex2api-admin-key'],
     },
-    'openai-plus': {
-      id: 'openai-plus',
-      label: 'Plus',
-      rowIds: ['row-plus-mode', 'row-plus-account-access-strategy', 'row-plus-payment-method'],
-    },
     'openai-phone': {
       id: 'openai-phone',
       label: '接码设置',
@@ -374,47 +240,57 @@
       label: '第六步',
       rowIds: ['row-step6-cookie-settings'],
     },
-    'kiro-target-kiro-rs': {
-      id: 'kiro-target-kiro-rs',
-      label: 'kiro.rs 配置',
-      rowIds: ['row-kiro-rs-url', 'row-kiro-rs-key', 'row-kiro-rs-test-status'],
-    },
-    'kiro-runtime-status': {
-      id: 'kiro-runtime-status',
-      label: 'Kiro 运行态',
-      rowIds: ['row-kiro-web-status', 'row-kiro-login-url', 'row-kiro-upload-status'],
-    },
   });
 
+  /**
+   * Normalizes any incoming flow id.
+   * Note: unknown flows are intentionally coerced to openai for compatibility.
+   */
   function normalizeFlowId(value = '', fallback = DEFAULT_FLOW_ID) {
     const normalized = String(value || '').trim().toLowerCase();
-    if (normalized && Object.prototype.hasOwnProperty.call(FLOW_DEFINITIONS, normalized)) {
-      return normalized;
+    if (normalized === DEFAULT_FLOW_ID) {
+      return DEFAULT_FLOW_ID;
     }
     const fallbackValue = String(fallback || '').trim().toLowerCase();
-    return Object.prototype.hasOwnProperty.call(FLOW_DEFINITIONS, fallbackValue)
-      ? fallbackValue
-      : DEFAULT_FLOW_ID;
+    return fallbackValue === DEFAULT_FLOW_ID ? DEFAULT_FLOW_ID : DEFAULT_FLOW_ID;
   }
 
+  /**
+   * Returns all flow ids physically defined in `FLOW_DEFINITIONS`.
+   */
   function getRegisteredFlowIds() {
     return Object.keys(FLOW_DEFINITIONS);
   }
 
+  /**
+   * Returns an immutable flow definition, always with a safe fallback.
+   */
   function getFlowDefinition(flowId) {
     return FLOW_DEFINITIONS[normalizeFlowId(flowId)] || FLOW_DEFINITIONS[DEFAULT_FLOW_ID];
   }
 
+  /**
+   * Human-friendly flow label used by UI/logging surfaces.
+   */
   function getFlowLabel(flowId) {
-    return getFlowDefinition(flowId)?.label || normalizeFlowId(flowId);
+    return getFlowDefinition(flowId)?.label || DEFAULT_FLOW_ID;
   }
 
+  /**
+   * Returns target default by flow.
+   * Kept explicit to support future multi-flow expansion.
+   */
   function getDefaultTargetId(flowId) {
-    return normalizeFlowId(flowId) === 'kiro'
-      ? DEFAULT_KIRO_TARGET_ID
-      : DEFAULT_OPENAI_TARGET_ID;
+    const normalizedFlowId = normalizeFlowId(flowId);
+    if (normalizedFlowId === DEFAULT_FLOW_ID) {
+      return DEFAULT_OPENAI_TARGET_ID;
+    }
+    return DEFAULT_OPENAI_TARGET_ID;
   }
 
+  /**
+   * Validates and normalizes openai target ids.
+   */
   function normalizeOpenAiTargetId(value = '', fallback = DEFAULT_OPENAI_TARGET_ID) {
     const normalized = String(value || '').trim().toLowerCase();
     if (OPENAI_TARGET_IDS.includes(normalized)) {
@@ -426,35 +302,26 @@
       : DEFAULT_OPENAI_TARGET_ID;
   }
 
-  function normalizeKiroTargetId(value = '', fallback = DEFAULT_KIRO_TARGET_ID) {
-    const normalized = String(value || '').trim().toLowerCase();
-    if (normalized === DEFAULT_KIRO_TARGET_ID) {
-      return normalized;
-    }
-    const fallbackValue = String(fallback || '').trim().toLowerCase();
-    return fallbackValue === DEFAULT_KIRO_TARGET_ID
-      ? fallbackValue
-      : DEFAULT_KIRO_TARGET_ID;
-  }
-
+  /**
+   * Generic target id normalizer. For now it aliases to openai target rules.
+   */
   function normalizeTargetId(flowId, targetId = '', fallback = undefined) {
-    const normalizedFlowId = normalizeFlowId(flowId);
-    if (normalizedFlowId === 'kiro') {
-      return normalizeKiroTargetId(
-        targetId,
-        fallback || DEFAULT_KIRO_TARGET_ID
-      );
-    }
     return normalizeOpenAiTargetId(
       targetId,
       fallback || DEFAULT_OPENAI_TARGET_ID
     );
   }
 
+  /**
+   * Returns target map for a flow, keyed by target id.
+   */
   function getTargetDefinitions(flowId) {
     return getFlowDefinition(flowId)?.targets || {};
   }
 
+  /**
+   * Returns one target definition with fully normalized ids.
+   */
   function getTargetDefinition(flowId, targetId) {
     const normalizedFlowId = normalizeFlowId(flowId);
     const normalizedTargetId = normalizeTargetId(
@@ -465,31 +332,39 @@
     return getTargetDefinitions(normalizedFlowId)[normalizedTargetId] || null;
   }
 
+  /**
+   * Returns target definitions as a list for rendering selectors.
+   */
   function getTargetOptions(flowId) {
     return Object.values(getTargetDefinitions(flowId));
   }
 
+  /**
+   * Resolves target label from definitions. Falls back to normalized id.
+   */
   function getTargetLabel(flowId, targetId) {
     return getTargetDefinition(flowId, targetId)?.label
       || normalizeTargetId(flowId, targetId);
   }
 
-  function getPublicationTargetDefinitions(flowId) {
-    return getFlowDefinition(flowId)?.publicationTargets || {};
+  /**
+   * Publication targets are intentionally disabled in current version.
+   * Keep this API as a stable extension point for future rollout.
+   */
+  function getPublicationTargetDefinitions() {
+    return {};
   }
 
-  function getPublicationTargetDefinition(flowId, publicationTargetId) {
-    const normalizedFlowId = normalizeFlowId(flowId);
-    const normalizedPublicationTargetId = String(
-      publicationTargetId || (
-        normalizedFlowId === 'kiro'
-          ? DEFAULT_KIRO_PUBLICATION_TARGET_ID
-          : ''
-      )
-    ).trim().toLowerCase();
-    return getPublicationTargetDefinitions(normalizedFlowId)[normalizedPublicationTargetId] || null;
+  /**
+   * Publication targets are intentionally disabled in current version.
+   */
+  function getPublicationTargetDefinition() {
+    return null;
   }
 
+  /**
+   * Resolves effective flow capabilities by merging defaults + flow overrides.
+   */
   function getFlowCapabilities(flowId) {
     return {
       ...DEFAULT_FLOW_CAPABILITIES,
@@ -497,6 +372,10 @@
     };
   }
 
+  /**
+   * Computes visible settings group ids for sidepanel:
+   * base flow groups + target groups + optional shared service groups.
+   */
   function getVisibleGroupIds(flowId, targetId, options = {}) {
     const normalizedFlowId = normalizeFlowId(flowId);
     const flowDefinition = getFlowDefinition(normalizedFlowId);
@@ -505,10 +384,7 @@
       targetId,
       getDefaultTargetId(normalizedFlowId)
     );
-    const targetDefinition = getTargetDefinition(
-      normalizedFlowId,
-      normalizedTargetId
-    );
+    const targetDefinition = getTargetDefinition(normalizedFlowId, normalizedTargetId);
     const includeSharedServices = options?.includeSharedServices !== false;
     const serviceGroups = includeSharedServices
       ? (Array.isArray(flowDefinition?.services)
@@ -522,15 +398,24 @@
     ]));
   }
 
+  /**
+   * Returns one settings group schema definition.
+   */
   function getSettingsGroupDefinition(groupId) {
     const normalizedGroupId = String(groupId || '').trim();
     return SETTINGS_GROUP_DEFINITIONS[normalizedGroupId] || null;
   }
 
+  /**
+   * Returns full immutable settings group map.
+   */
   function getSettingsGroupDefinitions() {
     return SETTINGS_GROUP_DEFINITIONS;
   }
 
+  /**
+   * Flattens runtime source definitions from all flows into one map.
+   */
   function getRuntimeSourceDefinitions() {
     const next = {};
     Object.values(FLOW_DEFINITIONS).forEach((flowDefinition) => {
@@ -539,6 +424,9 @@
     return next;
   }
 
+  /**
+   * Flattens content-driver command definitions from all flows into one map.
+   */
   function getDriverDefinitions() {
     const next = {};
     Object.values(FLOW_DEFINITIONS).forEach((flowDefinition) => {
@@ -550,9 +438,6 @@
   return {
     DEFAULT_FLOW_CAPABILITIES,
     DEFAULT_FLOW_ID,
-    DEFAULT_KIRO_TARGET_ID,
-    DEFAULT_KIRO_PUBLICATION_TARGET_ID,
-    DEFAULT_KIRO_RS_URL,
     DEFAULT_OPENAI_TARGET_ID,
     FLOW_DEFINITIONS,
     OPENAI_TARGET_IDS,
@@ -575,7 +460,6 @@
     getTargetOptions,
     getVisibleGroupIds,
     normalizeFlowId,
-    normalizeKiroTargetId,
     normalizeOpenAiTargetId,
     normalizeTargetId,
   };

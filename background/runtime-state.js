@@ -1,18 +1,31 @@
 (function attachBackgroundRuntimeState(root, factory) {
   root.MultiPageBackgroundRuntimeState = factory();
 })(typeof self !== 'undefined' ? self : globalThis, function createBackgroundRuntimeStateModule() {
+  /**
+   * Runtime state helper keeps session data in two synchronized shapes:
+   * 1) flattened legacy fields for backward compatibility,
+   * 2) structured `runtimeState` tree for safer modular updates.
+   *
+   * This module centralizes normalization so all callers apply the same rules.
+   */
   function createRuntimeStateHelpers(deps = {}) {
     const {
       DEFAULT_ACTIVE_FLOW_ID = 'openai',
       defaultNodeStatuses = {},
     } = deps;
 
+    /**
+     * Fields shared across flows and services.
+     */
     const RUNTIME_SHARED_FIELDS = Object.freeze([
       'automationWindowId',
       'tabRegistry',
       'sourceLastUrls',
       'flowStartTime',
     ]);
+    /**
+     * Proxy-service runtime fields projected into `serviceState.proxy`.
+     */
     const RUNTIME_PROXY_FIELDS = Object.freeze([
       'ipProxyApiPool',
       'ipProxyApiCurrentIndex',
@@ -24,6 +37,10 @@
       'ipProxyCurrentIndex',
       'ipProxyCurrent',
     ]);
+    /**
+     * OpenAI flow runtime fields grouped by business domain.
+     * Grouped schema keeps read/write projection predictable.
+     */
     const OPENAI_FLOW_FIELD_GROUPS = Object.freeze({
       auth: Object.freeze([
         'oauthUrl',
@@ -120,14 +137,23 @@
         'step8VerificationTargetEmail',
       ]),
     });
+    /**
+     * Flow -> field-group schema registry.
+     */
     const FLOW_FIELD_GROUPS = Object.freeze({
       openai: OPENAI_FLOW_FIELD_GROUPS,
     });
 
+    /**
+     * Guards plain object checks used by normalizers.
+     */
     function isPlainObject(value) {
       return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
     }
 
+    /**
+     * Deep clone helper to avoid leaking mutable references.
+     */
     function cloneValue(value) {
       if (Array.isArray(value)) {
         return value.map((item) => cloneValue(item));
@@ -140,19 +166,31 @@
       return value;
     }
 
+    /**
+     * Normalizes non-object values into safe empty objects.
+     */
     function normalizePlainObject(value) {
       return isPlainObject(value) ? value : {};
     }
 
+    /**
+     * Normalizes active flow id and applies default fallback.
+     */
     function normalizeFlowId(value = '') {
       const normalized = String(value || '').trim().toLowerCase();
       return normalized || DEFAULT_ACTIVE_FLOW_ID;
     }
 
+    /**
+     * Run id is treated as opaque string token.
+     */
     function normalizeRunId(value = '') {
       return String(value || '').trim();
     }
 
+    /**
+     * Ensures node status always has deterministic fallback.
+     */
     function normalizeNodeStatus(value = '') {
       const normalized = String(value || '').trim().toLowerCase();
       if (!normalized) {
@@ -161,6 +199,9 @@
       return normalized;
     }
 
+    /**
+     * Builds canonical node status map from injected defaults.
+     */
     function buildDefaultNodeStatuses() {
       return Object.fromEntries(
         Object.entries(normalizePlainObject(defaultNodeStatuses)).map(([key, value]) => [
@@ -170,6 +211,9 @@
       );
     }
 
+    /**
+     * Merges incoming status overrides on top of default status map.
+     */
     function normalizeNodeStatuses(value) {
       const base = buildDefaultNodeStatuses();
       if (!isPlainObject(value)) {
@@ -185,6 +229,9 @@
       return next;
     }
 
+    /**
+     * Picks only own defined fields from source and deep clones each value.
+     */
     function pickDefinedFields(state = {}, fields = []) {
       const next = {};
       for (const field of fields) {
@@ -195,6 +242,9 @@
       return next;
     }
 
+    /**
+     * Rebuilds `sharedState` from base runtime state + flattened overrides.
+     */
     function buildSharedState(baseValue = {}, state = {}) {
       return {
         ...cloneValue(normalizePlainObject(baseValue)),
@@ -202,6 +252,9 @@
       };
     }
 
+    /**
+     * Rebuilds `serviceState` with proxy sub-state projection.
+     */
     function buildServiceState(baseValue = {}, state = {}) {
       const base = cloneValue(normalizePlainObject(baseValue));
       return {
@@ -213,6 +266,9 @@
       };
     }
 
+    /**
+     * Rebuilds flow-scoped runtime state by applying each field group projection.
+     */
     function buildScopedFlowState(baseFlowState = {}, state = {}, flowId = 'openai') {
       const fieldGroups = FLOW_FIELD_GROUPS[flowId] || {};
       const baseScopedState = cloneValue(normalizePlainObject(baseFlowState[flowId]));
@@ -230,6 +286,9 @@
       return scopedState;
     }
 
+    /**
+     * Rebuilds all flow-scoped state trees.
+     */
     function buildFlowState(baseValue = {}, state = {}) {
       const baseFlowState = cloneValue(normalizePlainObject(baseValue));
       return {
@@ -238,6 +297,9 @@
       };
     }
 
+    /**
+     * Flattens all declared flow runtime field names for projection helpers.
+     */
     function listFlowFieldNames() {
       const fields = [];
       for (const flowGroups of Object.values(FLOW_FIELD_GROUPS)) {
@@ -253,6 +315,9 @@
       return Array.from(new Set(fields));
     }
 
+    /**
+     * Derived field collections used by patch normalization.
+     */
     const FLOW_RUNTIME_FIELDS = Object.freeze(listFlowFieldNames());
     const RUNTIME_TOP_LEVEL_FIELDS = Object.freeze([
       ...RUNTIME_SHARED_FIELDS,
@@ -280,6 +345,9 @@
       ...RUNTIME_TOP_LEVEL_FIELDS,
     ]);
 
+    /**
+     * Projects nested flowState.*.* fields back to flattened top-level shape.
+     */
     function projectScopedFlowFields(flowState = {}) {
       const next = {};
       for (const [flowId, fieldGroups] of Object.entries(FLOW_FIELD_GROUPS)) {
@@ -292,6 +360,9 @@
       return next;
     }
 
+    /**
+     * Projects runtimeState into legacy top-level fields used by old callers.
+     */
     function projectRuntimeViewFields(runtimeState = {}) {
       const normalizedRuntimeState = normalizePlainObject(runtimeState);
       return {
@@ -307,6 +378,13 @@
       };
     }
 
+    /**
+     * Normalizes update payloads from mixed callers.
+     * Supports:
+     * - legacy flattened keys,
+     * - `runtimeState` nested keys,
+     * - standalone shared/service/flow state patches.
+     */
     function buildRuntimeInputFromPatch(updates = {}) {
       const normalizedUpdates = normalizePlainObject(updates);
       const runtimeStatePatch = normalizePlainObject(normalizedUpdates.runtimeState);
@@ -358,6 +436,9 @@
       return next;
     }
 
+    /**
+     * Canonical empty runtime state shape.
+     */
     function buildRuntimeStateDefault() {
       return {
         flowId: DEFAULT_ACTIVE_FLOW_ID,
@@ -383,6 +464,10 @@
       };
     }
 
+    /**
+     * Produces fully normalized runtime state by merging:
+     * defaults -> existing runtimeState -> flattened overrides.
+     */
     function ensureRuntimeState(state = {}) {
       const baseRuntimeState = {
         ...buildRuntimeStateDefault(),
@@ -438,6 +523,9 @@
       };
     }
 
+    /**
+     * Builds persistent patch payload by removing runtime-only keys.
+     */
     function buildPersistentPatchPayload(updates = {}) {
       const next = {};
       for (const [key, value] of Object.entries(normalizePlainObject(updates))) {
@@ -449,6 +537,9 @@
       return next;
     }
 
+    /**
+     * Produces complete state view with both legacy and structured shapes.
+     */
     function buildStateView(state = {}) {
       const runtimeState = ensureRuntimeState(state);
       return {
@@ -470,6 +561,11 @@
       };
     }
 
+    /**
+     * Applies update patch against current session state and returns:
+     * - filtered persistent payload,
+     * - normalized runtime snapshot.
+     */
     function buildSessionStatePatch(currentState = {}, updates = {}) {
       const currentRuntimeState = ensureRuntimeState(currentState);
       const runtimeState = ensureRuntimeState({

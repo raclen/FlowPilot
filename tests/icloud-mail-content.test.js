@@ -55,6 +55,7 @@ test('readOpenedMailBody falls back to thread detail pane and extracts verificat
   const bundle = [
     extractFunction('normalizeText'),
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
     extractFunction('getOpenedMailBodyRoot'),
@@ -86,6 +87,7 @@ return { readOpenedMailBody, extractVerificationCode };
 test('extractVerificationCode matches the new suspicious log-in mail body', () => {
   const bundle = [
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
   ].join('\n');
@@ -102,6 +104,7 @@ return { extractVerificationCode };
 test('extractVerificationCode supports runtime mail rule patterns', () => {
   const bundle = [
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
   ].join('\n');
@@ -117,6 +120,27 @@ return { extractVerificationCode };
       codePatterns: [{ source: 'pin\\s+A-(\\d{6})', flags: 'i' }],
     }),
     '445566'
+  );
+});
+
+test('extractVerificationCode normalizes full runtime pattern matches to the 6-digit code', () => {
+  const bundle = [
+    extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
+    extractFunction('extractCodeByRulePatterns'),
+    extractFunction('extractVerificationCode'),
+  ].join('\n');
+
+  const api = new Function(`
+${bundle}
+return { extractVerificationCode };
+`)();
+
+  assert.equal(
+    api.extractVerificationCode('验证码： 479340', {
+      codePatterns: [{ source: '验证码[^0-9]*?\\d{6}', flags: 'i' }],
+    }),
+    '479340'
   );
 });
 
@@ -225,6 +249,7 @@ test('icloud poll session baseline is reused across calls and enables fallback a
     extractFunction('getThreadItemMetadata'),
     extractFunction('buildItemSignature'),
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
     extractFunction('normalizePollSessionKey'),
@@ -328,6 +353,7 @@ test('icloud step8 polling finds a visible first-row code immediately', async ()
     extractFunction('getThreadItemMetadata'),
     extractFunction('buildItemSignature'),
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
     extractFunction('normalizePollSessionKey'),
@@ -408,6 +434,7 @@ test('icloud step8 visible first-row code still respects excluded codes', async 
     extractFunction('getThreadItemMetadata'),
     extractFunction('buildItemSignature'),
     extractFunction('normalizeRulePatternList'),
+    extractFunction('normalizeVerificationCodeCandidate'),
     extractFunction('extractCodeByRulePatterns'),
     extractFunction('extractVerificationCode'),
     extractFunction('normalizePollSessionKey'),

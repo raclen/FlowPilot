@@ -3808,12 +3808,15 @@
             }
             continue;
           }
-          for (const maxPrice of pricesToTry) {
+          const usingUserPriceLimit = pricePlan.userLimit !== null;
+          for (const candidatePrice of pricesToTry) {
+            const maxPrice = usingUserPriceLimit ? pricePlan.userLimit : candidatePrice;
             for (const requestAction of requestActions) {
               try {
-                const fixedPrice = !Boolean(pricePlan.syntheticUserLimitProbe);
+                const fixedPrice = !Boolean(pricePlan.syntheticUserLimitProbe || usingUserPriceLimit);
+                const requestPriceText = maxPrice === null || maxPrice === undefined ? '自动' : maxPrice;
                 await addLog(
-                  `步骤 9：HeroSMS ${countryConfig.label} 正在尝试${formatHeroSmsActionName(requestAction)}，价格档位 ${maxPrice === null || maxPrice === undefined ? '自动' : maxPrice}。`,
+                  `步骤 9：HeroSMS ${countryConfig.label} 正在尝试${formatHeroSmsActionName(requestAction)}，${usingUserPriceLimit ? '价格上限' : '价格档位'} ${requestPriceText}。`,
                   'info'
                 );
                 const payload = await requestPhoneActivationWithPrice(
@@ -3829,7 +3832,7 @@
                 );
                 const activation = parseActivationPayload(payload, buildFallbackActivation(requestAction));
                 if (activation) {
-                  const numericPrice = Number(maxPrice);
+                  const numericPrice = Number(usingUserPriceLimit ? candidatePrice : maxPrice);
                   rememberActivationAcquiredPrice(activation, numericPrice);
                   return {
                     ...activation,

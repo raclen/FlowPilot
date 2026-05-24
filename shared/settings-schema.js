@@ -32,12 +32,11 @@
   function createSettingsSchema(deps = {}) {
     const rootScope = typeof self !== 'undefined' ? self : globalThis;
     const flowRegistry = deps.flowRegistry || rootScope.MultiPageFlowRegistry || {};
+    const DEFAULT_FLOW_ID = flowRegistry.DEFAULT_FLOW_ID || 'openai';
     const defaultFlowId = String(
-      deps.defaultFlowId || flowRegistry.DEFAULT_FLOW_ID || 'openai'
+      deps.defaultFlowId || DEFAULT_FLOW_ID
     ).trim().toLowerCase() || 'openai';
     const defaultOpenAiTargetId = flowRegistry.DEFAULT_OPENAI_TARGET_ID || 'cpa';
-    const defaultKiroTargetId = flowRegistry.DEFAULT_KIRO_TARGET_ID || 'kiro-rs';
-    const defaultKiroRsUrl = String(flowRegistry.DEFAULT_KIRO_RS_URL || '').trim();
     const normalizeFlowId = typeof flowRegistry.normalizeFlowId === 'function'
       ? flowRegistry.normalizeFlowId
       : ((value = '', fallback = defaultFlowId) => {
@@ -47,20 +46,10 @@
     const normalizeTargetId = typeof flowRegistry.normalizeTargetId === 'function'
       ? flowRegistry.normalizeTargetId
       : ((_flowId, value = '', fallback = '') => String(value || fallback || '').trim().toLowerCase());
-    const normalizePlusAccountAccessStrategy = (value = '') => {
-      const normalized = String(value || '').trim().toLowerCase();
-      if (normalized === 'sub2api_codex_session') {
-        return 'sub2api_codex_session';
-      }
-      if (normalized === 'cpa_codex_session') {
-        return 'cpa_codex_session';
-      }
-      return 'oauth';
-    };
 
     function buildDefaultSettingsState() {
       return {
-        schemaVersion: 4,
+        schemaVersion: 5,
         activeFlowId: defaultFlowId,
         services: {
           account: {
@@ -89,7 +78,7 @@
                 sub2apiEmail: '',
                 sub2apiPassword: '',
                 sub2apiGroupName: 'codex',
-                sub2apiGroupNames: ['codex', 'openai-plus'],
+                sub2apiGroupNames: ['codex'],
                 sub2apiAccountPriority: 1,
                 sub2apiDefaultProxyName: '',
               },
@@ -103,35 +92,11 @@
               phoneVerificationEnabled: false,
               phoneSignupReloginAfterBindEmailEnabled: false,
             },
-            plus: {
-              plusModeEnabled: false,
-              plusPaymentMethod: 'paypal-hosted',
-              plusAccountAccessStrategy: 'oauth',
-              hostedCheckoutVerificationUrl: '',
-              hostedCheckoutPhoneNumber: '',
-              plusHostedCheckoutOauthDelaySeconds: 3,
-            },
             autoRun: {
               stepExecutionRange: {
                 enabled: false,
                 fromStep: 1,
-                toStep: 11,
-              },
-            },
-          },
-          kiro: {
-            targetId: defaultKiroTargetId,
-            targets: {
-              'kiro-rs': {
-                baseUrl: defaultKiroRsUrl,
-                apiKey: '',
-              },
-            },
-            autoRun: {
-              stepExecutionRange: {
-                enabled: false,
-                fromStep: 1,
-                toStep: 9,
+                toStep: 10,
               },
             },
           },
@@ -162,13 +127,6 @@
           ?? input?.panelMode
           ?? defaults.flows.openai.integrationTargetId,
         defaults.flows.openai.integrationTargetId
-      );
-      const kiroTargetId = normalizeTargetId(
-        'kiro',
-        nested?.flows?.kiro?.targetId
-          ?? input?.kiroTargetId
-          ?? defaults.flows.kiro.targetId,
-        defaults.flows.kiro.targetId
       );
       const stepExecutionRangeByFlow = isPlainObject(input?.stepExecutionRangeByFlow)
         ? input.stepExecutionRangeByFlow
@@ -304,76 +262,12 @@
                 ?? defaults.flows.openai.signup.phoneSignupReloginAfterBindEmailEnabled
               ),
             },
-            plus: {
-              plusModeEnabled: Boolean(
-                input?.plusModeEnabled
-                ?? nested?.flows?.openai?.plus?.plusModeEnabled
-                ?? defaults.flows.openai.plus.plusModeEnabled
-              ),
-              plusPaymentMethod: String(
-                input?.plusPaymentMethod
-                ?? nested?.flows?.openai?.plus?.plusPaymentMethod
-                ?? defaults.flows.openai.plus.plusPaymentMethod
-              ).trim() || defaults.flows.openai.plus.plusPaymentMethod,
-              plusAccountAccessStrategy: normalizePlusAccountAccessStrategy(
-                input?.plusAccountAccessStrategy
-                ?? nested?.flows?.openai?.plus?.plusAccountAccessStrategy
-                ?? defaults.flows.openai.plus.plusAccountAccessStrategy
-              ),
-              hostedCheckoutVerificationUrl: String(
-                input?.hostedCheckoutVerificationUrl
-                ?? nested?.flows?.openai?.plus?.hostedCheckoutVerificationUrl
-                ?? defaults.flows.openai.plus.hostedCheckoutVerificationUrl
-              ).trim(),
-              hostedCheckoutPhoneNumber: String(
-                input?.hostedCheckoutPhoneNumber
-                ?? nested?.flows?.openai?.plus?.hostedCheckoutPhoneNumber
-                ?? defaults.flows.openai.plus.hostedCheckoutPhoneNumber
-              ).trim(),
-              plusHostedCheckoutOauthDelaySeconds: (() => {
-                const numeric = Number(
-                  input?.plusHostedCheckoutOauthDelaySeconds
-                  ?? nested?.flows?.openai?.plus?.plusHostedCheckoutOauthDelaySeconds
-                  ?? defaults.flows.openai.plus.plusHostedCheckoutOauthDelaySeconds
-                );
-                return Math.min(120, Math.max(0, Math.floor(Number.isFinite(numeric) ? numeric : defaults.flows.openai.plus.plusHostedCheckoutOauthDelaySeconds)));
-              })(),
-            },
             autoRun: {
               stepExecutionRange: normalizeStepExecutionRangeEntry(
                 stepExecutionRangeByFlow.openai
                   ?? nested?.flows?.openai?.autoRun?.stepExecutionRange
                   ?? {},
                 defaults.flows.openai.autoRun.stepExecutionRange
-              ),
-            },
-          },
-          kiro: {
-            targetId: kiroTargetId,
-            targets: {
-              'kiro-rs': {
-                ...defaults.flows.kiro.targets['kiro-rs'],
-                ...getIntegrationTargetValue(nested, (state) => state.flows?.kiro?.targets?.['kiro-rs']),
-                baseUrl: String(
-                  input?.kiroRsUrl
-                  ?? input?.kiroRsBaseUrl
-                  ?? nested?.flows?.kiro?.targets?.['kiro-rs']?.baseUrl
-                  ?? defaults.flows.kiro.targets['kiro-rs'].baseUrl
-                ).trim() || defaults.flows.kiro.targets['kiro-rs'].baseUrl,
-                apiKey: String(
-                  input?.kiroRsKey
-                  ?? input?.kiroRsApiKey
-                  ?? nested?.flows?.kiro?.targets?.['kiro-rs']?.apiKey
-                  ?? defaults.flows.kiro.targets['kiro-rs'].apiKey
-                ),
-              },
-            },
-            autoRun: {
-              stepExecutionRange: normalizeStepExecutionRangeEntry(
-                stepExecutionRangeByFlow.kiro
-                  ?? nested?.flows?.kiro?.autoRun?.stepExecutionRange
-                  ?? {},
-                defaults.flows.kiro.autoRun.stepExecutionRange
               ),
             },
           },
@@ -419,13 +313,6 @@
       const normalizedState = normalizeSettingsState(settingsState);
       const normalizedFlowId = normalizeFlowId(flowId, normalizedState.activeFlowId);
       const flowSettings = normalizedState?.flows?.[normalizedFlowId] || {};
-      if (normalizedFlowId === 'kiro') {
-        return normalizeTargetId(
-          normalizedFlowId,
-          flowSettings?.targetId,
-          defaultKiroTargetId
-        );
-      }
       return normalizeTargetId(
         normalizedFlowId,
         flowSettings?.integrationTargetId,
@@ -440,10 +327,6 @@
           normalizedState?.flows?.openai?.autoRun?.stepExecutionRange,
           buildDefaultSettingsState().flows.openai.autoRun.stepExecutionRange
         ),
-        kiro: normalizeStepExecutionRangeEntry(
-          normalizedState?.flows?.kiro?.autoRun?.stepExecutionRange,
-          buildDefaultSettingsState().flows.kiro.autoRun.stepExecutionRange
-        ),
       };
     }
 
@@ -453,10 +336,8 @@
         ...(isPlainObject(baseInput) ? cloneValue(baseInput) : {}),
       };
       const openaiState = normalizedState.flows.openai;
-      const kiroState = normalizedState.flows.kiro;
-      next.activeFlowId = normalizedState.activeFlowId;
+      next.activeFlowId = DEFAULT_FLOW_ID;
       next.openaiIntegrationTargetId = getSelectedTargetId(normalizedState, 'openai');
-      next.kiroTargetId = getSelectedTargetId(normalizedState, 'kiro');
       next.panelMode = next.openaiIntegrationTargetId;
       next.vpsUrl = openaiState.integrationTargets.cpa.vpsUrl;
       next.vpsPassword = openaiState.integrationTargets.cpa.vpsPassword;
@@ -474,18 +355,10 @@
       next.signupMethod = openaiState.signup.signupMethod;
       next.phoneVerificationEnabled = openaiState.signup.phoneVerificationEnabled;
       next.phoneSignupReloginAfterBindEmailEnabled = openaiState.signup.phoneSignupReloginAfterBindEmailEnabled;
-      next.plusModeEnabled = openaiState.plus.plusModeEnabled;
-      next.plusPaymentMethod = openaiState.plus.plusPaymentMethod;
-      next.plusAccountAccessStrategy = openaiState.plus.plusAccountAccessStrategy;
-      next.hostedCheckoutVerificationUrl = openaiState.plus.hostedCheckoutVerificationUrl;
-      next.hostedCheckoutPhoneNumber = openaiState.plus.hostedCheckoutPhoneNumber;
-      next.plusHostedCheckoutOauthDelaySeconds = openaiState.plus.plusHostedCheckoutOauthDelaySeconds;
       next.mailProvider = normalizedState.services.email.provider;
       next.ipProxyEnabled = normalizedState.services.proxy.enabled;
       next.ipProxyService = normalizedState.services.proxy.provider;
       next.ipProxyMode = normalizedState.services.proxy.mode;
-      next.kiroRsUrl = kiroState.targets['kiro-rs'].baseUrl;
-      next.kiroRsKey = kiroState.targets['kiro-rs'].apiKey;
       next.stepExecutionRangeByFlow = buildStepExecutionRangeByFlow(normalizedState);
       next.settingsSchemaVersion = normalizedState.schemaVersion;
       next.settingsState = cloneValue(normalizedState);
@@ -496,14 +369,6 @@
       const normalizedState = normalizeSettingsState(settingsState);
       const normalizedFlowId = normalizeFlowId(flowId, normalizedState.activeFlowId);
       const targetId = getSelectedTargetId(normalizedState, normalizedFlowId);
-      if (normalizedFlowId === 'kiro') {
-        return {
-          activeFlowId: normalizedFlowId,
-          targetId,
-          kiroRsUrl: normalizedState.flows.kiro.targets['kiro-rs'].baseUrl,
-          kiroRsKey: normalizedState.flows.kiro.targets['kiro-rs'].apiKey,
-        };
-      }
       return {
         activeFlowId: normalizedFlowId,
         targetId,

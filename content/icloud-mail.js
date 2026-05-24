@@ -47,6 +47,19 @@ if (shouldHandlePollEmailInCurrentFrame) {
     return Array.isArray(patterns) ? patterns : [];
   }
 
+  function normalizeVerificationCodeCandidate(value) {
+    const source = String(value || '').trim();
+    if (!source) {
+      return '';
+    }
+    const exact = source.match(/^\d{6}$/);
+    if (exact) {
+      return exact[0];
+    }
+    const embedded = source.match(/\b(\d{6})\b/);
+    return embedded ? embedded[1] : '';
+  }
+
   function extractCodeByRulePatterns(text, patterns = []) {
     const normalizedText = String(text || '');
     for (const pattern of normalizeRulePatternList(patterns)) {
@@ -61,13 +74,14 @@ if (shouldHandlePollEmailInCurrentFrame) {
           continue;
         }
         for (let index = 1; index < match.length; index += 1) {
-          const candidate = String(match[index] || '').trim();
+          const candidate = normalizeVerificationCodeCandidate(match[index]);
           if (candidate) {
             return candidate;
           }
         }
-        if (String(match[0] || '').trim()) {
-          return String(match[0] || '').trim();
+        const candidate = normalizeVerificationCodeCandidate(match[0]);
+        if (candidate) {
+          return candidate;
         }
       } catch (_) {
         // Ignore invalid runtime rule patterns and continue with other candidates.

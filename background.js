@@ -2,23 +2,17 @@
 
 importScripts(
   'shared/flow-registry.js',
-  'shared/contribution-registry.js',
   'shared/settings-schema.js',
   'shared/source-registry.js',
   'shared/flow-capabilities.js',
-  'shared/kiro-timeouts.js',
   'managed-alias-utils.js',
   'mail2925-utils.js',
-  'paypal-utils.js',
-  'gopay-utils.js',
   'phone-sms/providers/hero-sms.js',
   'phone-sms/providers/five-sim.js',
   'phone-sms/providers/registry.js',
   'background/phone-verification-flow.js',
   'background/account-run-history.js',
-  'background/contribution-oauth.js',
   'background/mail-2925-session.js',
-  'background/paypal-account-store.js',
   'background/ip-proxy-provider-711proxy.js',
   'background/ip-proxy-core.js',
   'background/sub2api-api.js',
@@ -27,13 +21,6 @@ importScripts(
   'background/registration-email-state.js',
   'background/workflow-engine.js',
   'background/runtime-state.js',
-  'background/kiro/state.js',
-  'background/kiro/credential-artifact.js',
-  'background/contribution/adapters/kiro-builder-id.js',
-  'background/kiro/register-runner.js',
-  'background/kiro/desktop-client.js',
-  'background/kiro/desktop-authorize-runner.js',
-  'background/kiro/publisher-kiro-rs.js',
   'background/generated-email-helpers.js',
   'background/signup-flow-helpers.js',
   'background/mail-rule-registry.js',
@@ -53,14 +40,6 @@ importScripts(
   'background/steps/fetch-signup-code.js',
   'background/steps/fill-profile.js',
   'background/steps/wait-registration-success.js',
-  'background/steps/create-plus-checkout.js',
-  'background/steps/fill-plus-checkout.js',
-  'background/steps/gopay-manual-confirm.js',
-  'background/steps/paypal-approve.js',
-  'background/steps/gopay-approve.js',
-  'background/steps/plus-return-confirm.js',
-  'background/steps/sub2api-session-import.js',
-  'background/steps/cpa-session-import.js',
   'background/steps/oauth-login.js',
   'background/steps/fetch-login-code.js',
   'background/steps/confirm-oauth.js',
@@ -3972,6 +3951,11 @@ async function getState() {
     ...persistedSettings,
     ...persistedAliasState,
     ...state,
+    accountContributionEnabled: false,
+    accountContributionExpected: false,
+    contributionAdapterId: '',
+    contributionNickname: '',
+    contributionQq: '',
     accountRunHistory,
   });
 }
@@ -4717,8 +4701,8 @@ async function resetState() {
     getPersistedSettings(),
     getPersistedAliasState(),
   ]);
-  const accountContributionState = buildAccountContributionState(Boolean(prev.accountContributionEnabled), persistedSettings, prev, {
-    adapterId: prev.contributionAdapterId,
+  const accountContributionState = buildAccountContributionState(false, persistedSettings, prev, {
+    adapterId: '',
     flowId: prev.activeFlowId || prev.flowId,
   });
   const reusablePhoneActivation = (
@@ -11846,17 +11830,7 @@ const accountRunHistoryHelpers = self.MultiPageBackgroundAccountRunHistory?.crea
   getState,
   normalizeAccountRunHistoryHelperBaseUrl,
 });
-const contributionOAuthManager = self.MultiPageBackgroundContributionOAuth?.createContributionOAuthManager({
-  addLog,
-  broadcastDataUpdate,
-  chrome,
-  closeLocalhostCallbackTabs,
-  createAutomationTab,
-  getState,
-  queryTabsInAutomationWindow,
-  setState,
-});
-contributionOAuthManager?.ensureCallbackListeners?.();
+const contributionOAuthManager = null;
 
 async function broadcastAccountRunHistoryUpdate() {
   if (!accountRunHistoryHelpers?.getPersistedAccountRunHistory) {
@@ -14318,26 +14292,6 @@ async function executeStep5(state) {
 
 async function refreshOAuthUrlBeforeStep6(state, options = {}) {
   const visibleStep = Number(options.visibleStep) || Number(state?.visibleStep) || 7;
-  if (state?.accountContributionExpected && !state?.accountContributionEnabled) {
-    throw new Error(`步骤 ${visibleStep}：当前自动流程预期使用账号贡献，但运行态 accountContributionEnabled 已丢失，已阻止回退到普通 CPA / SUB2API / Codex2API 链路。请重新进入账号贡献后再点击自动。`);
-  }
-  if (state?.accountContributionEnabled && contributionOAuthManager?.startFlowContribution) {
-    await addLog('账号贡献已开启，走公开贡献接口，正在申请 OAuth 登录地址...', 'info', {
-      step: visibleStep,
-      stepKey: 'oauth-login',
-    });
-    const contributionState = await contributionOAuthManager.startFlowContribution({
-      nickname: state.contributionNickname || '',
-      openAuthTab: false,
-      stateOverride: state,
-    });
-    const oauthUrl = String(contributionState?.contributionAuthUrl || '').trim();
-    if (!oauthUrl) {
-      throw new Error('贡献模式未返回可用的登录地址，请稍后重试。');
-    }
-    await handleStepData(1, { oauthUrl });
-    return oauthUrl;
-  }
   await addLog(`账号贡献未开启，走普通 CPA / SUB2API / Codex2API 链路（当前面板：${getPanelModeLabel(state)}），正在刷新 OAuth 登录地址...`, 'info', {
     step: visibleStep,
     stepKey: 'oauth-login',
@@ -15709,15 +15663,6 @@ async function executeContributionStep10(state) {
 }
 
 async function executeStep10(state) {
-  const platformVerifyStep = typeof getStepIdByKeyForState === 'function'
-    ? (getStepIdByKeyForState('platform-verify', state || {}) || 10)
-    : 10;
-  if (state?.accountContributionExpected && !state?.accountContributionEnabled) {
-    throw new Error(`步骤 ${platformVerifyStep}：当前自动流程预期使用账号贡献，但运行态 accountContributionEnabled 已丢失，已阻止回退到普通 CPA / SUB2API / Codex2API 提交。请重新进入账号贡献后再点击自动。`);
-  }
-  if (state?.accountContributionEnabled) {
-    return executeContributionStep10(state);
-  }
   return step10Executor.executeStep10(state);
 }
 

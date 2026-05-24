@@ -24,31 +24,31 @@ const btnCloseAccountRecords = document.getElementById('btn-close-account-record
 const btnClearAccountRecords = document.getElementById('btn-clear-account-records');
 const btnToggleAccountRecordsSelection = document.getElementById('btn-toggle-account-records-selection');
 const btnDeleteSelectedAccountRecords = document.getElementById('btn-delete-selected-account-records');
-const updateSection = document.getElementById('update-section');
+const updateSection = null;
 const btnRepoHome = document.getElementById('btn-repo-home');
-const extensionUpdateStatus = document.getElementById('extension-update-status');
-const extensionVersionMeta = document.getElementById('extension-version-meta');
-const btnReleaseLog = document.getElementById('btn-release-log');
-const updateCardVersion = document.getElementById('update-card-version');
-const updateCardSummary = document.getElementById('update-card-summary');
-const updateReleaseList = document.getElementById('update-release-list');
-const btnIgnoreRelease = document.getElementById('btn-ignore-release');
-const btnOpenRelease = document.getElementById('btn-open-release');
+const extensionUpdateStatus = null;
+const extensionVersionMeta = null;
+const btnReleaseLog = null;
+const updateCardVersion = null;
+const updateCardSummary = null;
+const updateReleaseList = null;
+const btnIgnoreRelease = null;
+const btnOpenRelease = null;
 const settingsCard = document.getElementById('settings-card');
 const selectFlow = document.getElementById('select-flow');
-const accountContributionPanel = document.getElementById('contribution-mode-panel');
-const accountContributionBadge = document.getElementById('contribution-mode-badge');
-const accountContributionText = document.getElementById('contribution-mode-text');
-const inputContributionNickname = document.getElementById('input-contribution-nickname');
-const inputContributionQq = document.getElementById('input-contribution-qq');
-const contributionPrimaryStatusLabel = document.getElementById('contribution-primary-status-label');
-const contributionSecondaryStatusLabel = document.getElementById('contribution-secondary-status-label');
-const contributionOauthStatus = document.getElementById('contribution-oauth-status');
-const contributionCallbackStatus = document.getElementById('contribution-callback-status');
-const accountContributionSummary = document.getElementById('contribution-mode-summary');
-const btnStartContribution = document.getElementById('btn-start-contribution');
-const btnOpenContributionUpload = document.getElementById('btn-open-contribution-upload');
-const btnExitContributionMode = document.getElementById('btn-exit-contribution-mode');
+const accountContributionPanel = null;
+const accountContributionBadge = null;
+const accountContributionText = null;
+const inputContributionNickname = null;
+const inputContributionQq = null;
+const contributionPrimaryStatusLabel = null;
+const contributionSecondaryStatusLabel = null;
+const contributionOauthStatus = null;
+const contributionCallbackStatus = null;
+const accountContributionSummary = null;
+const btnStartContribution = null;
+const btnOpenContributionUpload = null;
+const btnExitContributionMode = null;
 const displayOauthUrl = document.getElementById('display-oauth-url');
 const displayLocalhostUrl = document.getElementById('display-localhost-url');
 const displayStatus = document.getElementById('display-status');
@@ -63,11 +63,11 @@ const btnTogglePassword = document.getElementById('btn-toggle-password');
 const btnSaveSettings = document.getElementById('btn-save-settings');
 const btnStop = document.getElementById('btn-stop');
 const btnReset = document.getElementById('btn-reset');
-const btnContributionMode = document.getElementById('btn-contribution-mode');
-const contributionUpdateLayer = document.getElementById('contribution-update-layer');
-const contributionUpdateHint = document.getElementById('contribution-update-hint');
-const contributionUpdateHintText = document.getElementById('contribution-update-hint-text');
-const btnDismissContributionUpdateHint = document.getElementById('btn-dismiss-contribution-update-hint');
+const btnContributionMode = null;
+const contributionUpdateLayer = null;
+const contributionUpdateHint = null;
+const contributionUpdateHintText = null;
+const btnDismissContributionUpdateHint = null;
 const autoRunAdBar = document.getElementById('auto-run-ad-bar');
 const autoRunAdViewport = document.getElementById('auto-run-ad-viewport');
 const autoRunAdTrack = document.getElementById('auto-run-ad-track');
@@ -655,7 +655,9 @@ const DEFAULT_FIVE_SIM_OPERATOR = 'any';
 const DEFAULT_FIVE_SIM_PRODUCT = 'openai';
 const DEFAULT_NEX_SMS_COUNTRY_ORDER = Object.freeze([1]);
 const DEFAULT_NEX_SMS_SERVICE_CODE = 'ot';
-const HERO_SMS_COUNTRY_SELECTION_MAX = 3;
+const HERO_SMS_COUNTRY_SELECTION_MAX = 20;
+const FIVE_SIM_COUNTRY_SELECTION_MAX = 10;
+const NEX_SMS_COUNTRY_SELECTION_MAX = 10;
 const DEFAULT_HERO_SMS_REUSE_ENABLED = true;
 const HERO_SMS_ACQUIRE_PRIORITY_COUNTRY = 'country';
 const HERO_SMS_ACQUIRE_PRIORITY_PRICE = 'price';
@@ -1617,8 +1619,8 @@ const normalizeLuckmailTimestampValue = window.LuckMailUtils?.normalizeTimestamp
     const timestamp = Date.parse(String(value || ''));
     return Number.isFinite(timestamp) ? timestamp : 0;
   });
-const sidepanelUpdateService = window.SidepanelUpdateService;
-const contributionContentService = window.SidepanelContributionContentService;
+const sidepanelUpdateService = null;
+const contributionContentService = null;
 const sharedFormDialog = window.SidepanelFormDialog?.createFormDialog?.({
   overlay: sharedFormModal,
   titleNode: sharedFormModalTitle,
@@ -2127,42 +2129,25 @@ function setPromptDismissed(storageKey, dismissed) {
 }
 
 function isNewUserGuidePromptDismissed() {
-  return isPromptDismissed(NEW_USER_GUIDE_PROMPT_DISMISSED_STORAGE_KEY);
-}
-
-function setNewUserGuidePromptDismissed(dismissed) {
-  setPromptDismissed(NEW_USER_GUIDE_PROMPT_DISMISSED_STORAGE_KEY, dismissed);
-}
-
-function shouldPromptNewUserGuide() {
-  if (isNewUserGuidePromptDismissed()) {
-    return false;
-  }
-  if (!btnContributionMode || btnContributionMode.disabled) {
-    return false;
-  }
-  if (typeof isContributionModeActiveForFlow === 'function'
-    ? isContributionModeActiveForFlow(latestState)
-    : Boolean(latestState?.accountContributionEnabled)) {
-    return false;
-  }
   return true;
 }
 
+function setNewUserGuidePromptDismissed() {}
+
+function shouldPromptNewUserGuide() {
+  return false;
+}
+
 function getContributionPortalUrl() {
-  return String(contributionContentService?.portalUrl || 'https://flowpilot.qlhazycoder.top').trim();
+  return 'https://flowpilot.qlhazycoder.top';
 }
 
 function getContributionContentFlowId(state = latestState) {
-  return String(state?.activeFlowId || state?.flowId || DEFAULT_ACTIVE_FLOW_ID).trim().toLowerCase() || DEFAULT_ACTIVE_FLOW_ID;
+  return DEFAULT_ACTIVE_FLOW_ID;
 }
 
 function getContributionContentTargetId(state = latestState) {
-  const flowId = getContributionContentFlowId(state);
-  if (flowId === 'kiro') {
-    return String(state?.kiroTargetId || state?.targetId || 'kiro-rs').trim().toLowerCase() || 'kiro-rs';
-  }
-  return String(state?.openaiIntegrationTargetId || state?.panelMode || state?.targetId || 'cpa').trim().toLowerCase() || 'cpa';
+  return 'cpa';
 }
 
 function openNewUserGuidePrompt() {
@@ -2846,6 +2831,11 @@ function shouldOfferAutoModeChoice(state = latestState) {
 function syncLatestState(nextState) {
   const normalizedNextState = {
     ...(nextState || {}),
+    accountContributionEnabled: false,
+    accountContributionExpected: false,
+    contributionAdapterId: '',
+    contributionNickname: '',
+    contributionQq: '',
   };
   if (
     Object.prototype.hasOwnProperty.call(normalizedNextState, 'activeFlowId')
@@ -2877,16 +2867,7 @@ function syncLatestState(nextState) {
 }
 
 function isContributionModeActiveForFlow(state = latestState, flowId = undefined) {
-  const rawFlowId = flowId !== undefined
-    ? flowId
-    : (state?.activeFlowId || state?.flowId || DEFAULT_ACTIVE_FLOW_ID);
-  const normalizedFlowId = typeof normalizeFlowId === 'function'
-    ? normalizeFlowId(rawFlowId, DEFAULT_ACTIVE_FLOW_ID)
-    : (String(rawFlowId || DEFAULT_ACTIVE_FLOW_ID).trim().toLowerCase() || DEFAULT_ACTIVE_FLOW_ID);
-  const stateFlowId = typeof normalizeFlowId === 'function'
-    ? normalizeFlowId(state?.activeFlowId || state?.flowId || DEFAULT_ACTIVE_FLOW_ID, DEFAULT_ACTIVE_FLOW_ID)
-    : (String(state?.activeFlowId || state?.flowId || DEFAULT_ACTIVE_FLOW_ID).trim().toLowerCase() || DEFAULT_ACTIVE_FLOW_ID);
-  return normalizedFlowId === stateFlowId && Boolean(state?.accountContributionEnabled);
+  return false;
 }
 
 let accountRunHistoryRefreshTimer = null;
@@ -3970,9 +3951,7 @@ function collectSettingsPayload() {
       }
       return normalized || defaultFlowId;
     })();
-  const accountContributionEnabled = typeof isContributionModeActiveForFlow === 'function'
-    ? isContributionModeActiveForFlow(latestState, activeFlowId)
-    : (activeFlowId === defaultFlowId && Boolean(latestState?.accountContributionEnabled));
+  const accountContributionEnabled = false;
   const icloudFetchModeRawValue = typeof selectIcloudFetchMode !== 'undefined'
     ? String(selectIcloudFetchMode?.value || '')
     : '';
@@ -4951,6 +4930,17 @@ function getPhoneSmsProviderLabel(provider = getSelectedPhoneSmsProvider()) {
     return window.PhoneSmsProviderRegistry.getProviderLabel(provider);
   }
   return normalizePhoneSmsProvider(provider) === PHONE_SMS_PROVIDER_FIVE_SIM ? '5sim' : 'HeroSMS';
+}
+
+function getPhoneSmsCountrySelectionMax(provider = getSelectedPhoneSmsProvider()) {
+  const normalizedProvider = normalizePhoneSmsProvider(provider);
+  if (normalizedProvider === PHONE_SMS_PROVIDER_FIVE_SIM) {
+    return FIVE_SIM_COUNTRY_SELECTION_MAX;
+  }
+  if (normalizedProvider === PHONE_SMS_PROVIDER_NEXSMS) {
+    return NEX_SMS_COUNTRY_SELECTION_MAX;
+  }
+  return HERO_SMS_COUNTRY_SELECTION_MAX;
 }
 
 function isFiveSimProviderSelected() {
@@ -6621,7 +6611,7 @@ function renderHeroSmsCountryChoiceButtons() {
 
 function syncHeroSmsFallbackSelectionOrderFromSelect(options = {}) {
   const countrySelect = selectHeroSmsCountry || selectHeroSmsCountryFallback;
-  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || HERO_SMS_COUNTRY_SELECTION_MAX));
+  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || getPhoneSmsCountrySelectionMax(getSelectedPhoneSmsProvider())));
   const enforceMax = options.enforceMax !== false;
   const ensureDefault = options.ensureDefault !== false;
   const showLimitToast = Boolean(options.showLimitToast);
@@ -7333,11 +7323,11 @@ function updateFiveSimCountryMenuSummary(selectedCountries = []) {
   }
   const normalized = normalizeFiveSimCountryFallbackList(selectedCountries);
   if (!normalized.length) {
-    btnFiveSimCountryMenu.textContent = `未选择 (0/${HERO_SMS_COUNTRY_SELECTION_MAX})`;
+    btnFiveSimCountryMenu.textContent = `未选择 (0/${FIVE_SIM_COUNTRY_SELECTION_MAX})`;
     return;
   }
   const labels = normalized.map((country) => country.label);
-  btnFiveSimCountryMenu.textContent = `${labels.join(' / ')} (${normalized.length}/${HERO_SMS_COUNTRY_SELECTION_MAX})`;
+  btnFiveSimCountryMenu.textContent = `${labels.join(' / ')} (${normalized.length}/${FIVE_SIM_COUNTRY_SELECTION_MAX})`;
 }
 
 function renderFiveSimCountryChoiceButtons() {
@@ -7396,7 +7386,7 @@ function renderFiveSimCountryChoiceButtons() {
 }
 
 function syncFiveSimCountrySelectionOrderFromSelect(options = {}) {
-  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || HERO_SMS_COUNTRY_SELECTION_MAX));
+  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || getPhoneSmsCountrySelectionMax(PHONE_SMS_PROVIDER_FIVE_SIM)));
   const enforceMax = options.enforceMax !== false;
   const ensureDefault = options.ensureDefault !== false;
   const showLimitToast = Boolean(options.showLimitToast);
@@ -7448,7 +7438,7 @@ function syncFiveSimCountrySelectionOrderFromSelect(options = {}) {
 }
 
 function applyFiveSimCountrySelection(countries = [], options = {}) {
-  const normalized = normalizeFiveSimCountryFallbackList(countries).slice(0, HERO_SMS_COUNTRY_SELECTION_MAX);
+  const normalized = normalizeFiveSimCountryFallbackList(countries).slice(0, FIVE_SIM_COUNTRY_SELECTION_MAX);
   const selectedCodes = normalized
     .map((entry) => normalizeFiveSimCountryCode(entry.code || entry.id, ''))
     .filter(Boolean);
@@ -7659,8 +7649,8 @@ function updateNexSmsCountryMenuSummary(selectedCountries = []) {
   }
   const normalized = normalizeNexSmsCountryFallbackList(selectedCountries);
   btnNexSmsCountryMenu.textContent = normalized.length
-    ? `${normalized.map((country) => country.label).join(' / ')} (${normalized.length}/${HERO_SMS_COUNTRY_SELECTION_MAX})`
-    : `未选择 (0/${HERO_SMS_COUNTRY_SELECTION_MAX})`;
+    ? `${normalized.map((country) => country.label).join(' / ')} (${normalized.length}/${NEX_SMS_COUNTRY_SELECTION_MAX})`
+    : `未选择 (0/${NEX_SMS_COUNTRY_SELECTION_MAX})`;
 }
 
 function renderNexSmsCountryChoiceButtons() {
@@ -7718,7 +7708,7 @@ function renderNexSmsCountryChoiceButtons() {
 }
 
 function syncNexSmsCountrySelectionOrderFromSelect(options = {}) {
-  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || HERO_SMS_COUNTRY_SELECTION_MAX));
+  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || getPhoneSmsCountrySelectionMax(PHONE_SMS_PROVIDER_NEXSMS)));
   const enforceMax = options.enforceMax !== false;
   const ensureDefault = options.ensureDefault !== false;
   const showLimitToast = Boolean(options.showLimitToast);
@@ -7769,7 +7759,7 @@ function syncNexSmsCountrySelectionOrderFromSelect(options = {}) {
 }
 
 function applyNexSmsCountrySelection(countries = [], options = {}) {
-  const normalized = normalizeNexSmsCountryFallbackList(countries).slice(0, HERO_SMS_COUNTRY_SELECTION_MAX);
+  const normalized = normalizeNexSmsCountryFallbackList(countries).slice(0, NEX_SMS_COUNTRY_SELECTION_MAX);
   const selectedIds = normalized
     .map((entry) => normalizeNexSmsCountryIdValue(entry.id, -1))
     .filter((id) => id >= 0);
@@ -11175,6 +11165,62 @@ async function restoreState() {
   try {
     const state = await chrome.runtime.sendMessage({ type: 'GET_STATE', source: 'sidepanel' });
     applySettingsState(state);
+    const restoredPhoneSmsProvider = normalizePhoneSmsProvider(
+      selectPhoneSmsProvider?.value || latestState?.phoneSmsProvider
+    );
+    if (restoredPhoneSmsProvider === PHONE_SMS_PROVIDER_FIVE_SIM) {
+      heroSmsCountrySelectionOrder = [];
+      await Promise.allSettled([
+        loadHeroSmsCountries({ silent: true }),
+        loadFiveSimCountries({ silent: true }),
+      ]);
+      const nextPrimaryCountryId = normalizeFiveSimCountryId(latestState?.fiveSimCountryId, '');
+      const nextPrimaryCountries = nextPrimaryCountryId
+        ? [{
+          id: nextPrimaryCountryId,
+          label: normalizeFiveSimCountryLabel(latestState?.fiveSimCountryLabel),
+        }]
+        : [];
+      applyHeroSmsFallbackSelection(
+        [
+          ...nextPrimaryCountries,
+          ...normalizeFiveSimCountryFallbackList(
+            Array.isArray(latestState?.fiveSimCountryFallback) ? latestState.fiveSimCountryFallback : []
+          ),
+        ],
+        { includePrimary: true }
+      );
+      applyFiveSimCountrySelection(
+        Array.isArray(latestState?.fiveSimCountryOrder) ? latestState.fiveSimCountryOrder : [],
+        { ensureDefault: false }
+      );
+    } else if (restoredPhoneSmsProvider === PHONE_SMS_PROVIDER_NEXSMS) {
+      await loadNexSmsCountries().catch(() => { });
+      applyNexSmsCountrySelection(
+        Array.isArray(latestState?.nexSmsCountryOrder) ? latestState.nexSmsCountryOrder : [],
+        { ensureDefault: false }
+      );
+    } else {
+      heroSmsCountrySelectionOrder = [];
+      await loadHeroSmsCountries({ silent: true }).catch(() => { });
+      const nextPrimaryCountryId = normalizeHeroSmsCountryId(latestState?.heroSmsCountryId, 0);
+      const nextPrimaryCountries = nextPrimaryCountryId > 0
+        ? [{
+          id: nextPrimaryCountryId,
+          label: normalizeHeroSmsCountryLabel(latestState?.heroSmsCountryLabel),
+        }]
+        : [];
+      applyHeroSmsFallbackSelection(
+        [
+          ...nextPrimaryCountries,
+          ...normalizeHeroSmsCountryFallbackList(
+            Array.isArray(latestState?.heroSmsCountryFallback) ? latestState.heroSmsCountryFallback : []
+          ),
+        ],
+        { includePrimary: true }
+      );
+    }
+    updateHeroSmsPlatformDisplay();
     if (getSelectedEmailGenerator() === 'icloud' && icloudSection?.style.display !== 'none') {
       refreshIcloudAliases({ silent: true }).catch(() => { });
     }
@@ -11201,7 +11247,6 @@ async function restoreState() {
 
     updateStatusDisplay(latestState);
     updateProgressCounter();
-    renderContributionMode();
   } catch (err) {
     console.error('Failed to restore state:', err);
     if (typeof applyOperationDelayState === 'function') {
@@ -11728,45 +11773,11 @@ function positionContributionUpdateHint() {
 }
 
 function shouldShowContributionUpdateHint(snapshot = currentContributionContentSnapshot) {
-  const promptVersion = String(snapshot?.promptVersion || '').trim();
-  if (!contributionUpdateLayer || !contributionUpdateHint || !contributionUpdateHintText || !btnContributionMode) {
-    return false;
-  }
-  if (!promptVersion) {
-    return false;
-  }
-  if (!getContributionUpdatePromptLines(snapshot).length) {
-    return false;
-  }
-  if (promptVersion === getDismissedContributionContentPromptVersion(snapshot)) {
-    return false;
-  }
-  if (typeof isContributionModeActiveForFlow === 'function'
-    ? isContributionModeActiveForFlow(latestState)
-    : Boolean(latestState?.accountContributionEnabled)) {
-    return false;
-  }
-  return !btnContributionMode.disabled;
+  return false;
 }
 
 function renderContributionUpdateHint(snapshot = currentContributionContentSnapshot) {
-  if (!contributionUpdateLayer || !contributionUpdateHint) {
-    return;
-  }
-
-  const visible = shouldShowContributionUpdateHint(snapshot);
-  contributionUpdateLayer.hidden = !visible;
-  contributionUpdateHint.hidden = !visible;
-  if (!visible || !contributionUpdateHintText) {
-    return;
-  }
-
-  contributionUpdateHintText.textContent = getContributionUpdateHintMessage(snapshot);
-  if (typeof window.requestAnimationFrame === 'function') {
-    window.requestAnimationFrame(() => positionContributionUpdateHint());
-    return;
-  }
-  positionContributionUpdateHint();
+  return;
 }
 
 function resetAutoRunAdScrollState() {
@@ -11850,52 +11861,17 @@ function renderAutoRunAd(snapshot = currentContributionContentSnapshot) {
 }
 
 function dismissContributionUpdateHint() {
-  const promptVersion = String(currentContributionContentSnapshot?.promptVersion || '').trim();
-  if (promptVersion) {
-    setDismissedContributionContentPromptVersion(promptVersion);
-  }
-  renderContributionUpdateHint();
+  return;
 }
 
 async function refreshContributionContentHint() {
-  if (!contributionContentService?.getContentUpdateSnapshot) {
-    currentContributionContentSnapshot = null;
-    renderContributionUpdateHint();
-    renderAutoRunAd();
-    return null;
-  }
-  if (contributionContentSnapshotRequestInFlight) {
-    return contributionContentSnapshotRequestInFlight;
-  }
-
-  contributionContentSnapshotRequestInFlight = contributionContentService.getContentUpdateSnapshot({
-    flowId: getContributionContentFlowId(),
-    targetId: getContributionContentTargetId(),
-  })
-    .then((snapshot) => {
-      currentContributionContentSnapshot = snapshot;
-      renderContributionUpdateHint(snapshot);
-      renderAutoRunAd(snapshot);
-      return snapshot;
-    })
-    .catch((error) => {
-      currentContributionContentSnapshot = null;
-      renderContributionUpdateHint(null);
-      renderAutoRunAd(null);
-      throw error;
-    })
-    .finally(() => {
-      contributionContentSnapshotRequestInFlight = null;
-    });
-
-  return contributionContentSnapshotRequestInFlight;
+  currentContributionContentSnapshot = null;
+  renderAutoRunAd(null);
+  return null;
 }
 
 function syncPasswordField(state) {
-  const accountContributionEnabled = typeof isContributionModeActiveForFlow === 'function'
-    ? isContributionModeActiveForFlow(state)
-    : Boolean(state?.accountContributionEnabled);
-  inputPassword.value = accountContributionEnabled ? '' : (state.customPassword || state.password || '');
+  inputPassword.value = state?.customPassword || state?.password || '';
 }
 
 function isCustomMailProvider(provider = selectMailProvider.value) {
@@ -13993,86 +13969,7 @@ const bindAccountRecordEvents = accountRecordsManager?.bindEvents
 const closeAccountRecordsPanel = accountRecordsManager?.closePanel
   || (() => { });
 bindAccountRecordEvents();
-const accountContributionManager = window.SidepanelContributionMode?.createContributionModeManager({
-  state: {
-    getLatestState: () => latestState,
-  },
-  dom: {
-    btnConfigMenu,
-    btnContributionMode,
-    inputContributionNickname,
-    inputContributionQq,
-    contributionPrimaryStatusLabel,
-    contributionSecondaryStatusLabel,
-    contributionCallbackStatus,
-    btnExitContributionMode,
-    btnOpenAccountRecords,
-    btnOpenContributionUpload,
-    btnStartContribution,
-    accountContributionBadge,
-    accountContributionPanel,
-    accountContributionSummary,
-    accountContributionText,
-    contributionOauthStatus,
-    rowAccountRunHistoryHelperBaseUrl,
-    rowPhoneVerificationEnabled,
-    rowCustomPassword,
-    rowLocalCpaStep9Mode,
-    rowSub2ApiAccountPriority,
-    rowSub2ApiDefaultProxy,
-    rowSub2ApiEmail,
-    rowSub2ApiGroup,
-    rowSub2ApiPassword,
-    rowSub2ApiUrl,
-    rowVpsPassword,
-    rowVpsUrl,
-    selectPanelMode,
-  },
-  helpers: {
-    applySettingsState,
-    closeAccountRecordsPanel,
-    closeConfigMenu,
-    getContributionNickname: () => latestState?.email || '',
-    getContributionProfile: () => ({
-      nickname: String(inputContributionNickname?.value || '').trim(),
-      qq: String(inputContributionQq?.value || '').trim(),
-    }),
-    getSelectedFlowId: () => (typeof getSelectedFlowId === 'function'
-      ? getSelectedFlowId(latestState)
-      : String(latestState?.activeFlowId || latestState?.flowId || DEFAULT_ACTIVE_FLOW_ID).trim().toLowerCase() || DEFAULT_ACTIVE_FLOW_ID),
-    getSelectedTargetId: (flowId, state = latestState) => (typeof getSelectedTargetIdForState === 'function'
-      ? getSelectedTargetIdForState(state, flowId)
-      : (String(state?.panelMode || state?.kiroTargetId || 'cpa').trim().toLowerCase() || 'cpa')),
-    isModeSwitchBlocked: isContributionModeSwitchBlocked,
-    openConfirmModal,
-    openExternalUrl,
-    persistCurrentSettingsForAction,
-    showToast,
-    startContributionAutoRun: () => startAutoRunFromCurrentSettings(),
-    updateAccountRunHistorySettingsUI,
-    updateConfigMenuControls,
-    updatePanelModeUI,
-    updateStatusDisplay,
-  },
-  runtime: {
-    sendMessage: (message) => chrome.runtime.sendMessage(message),
-  },
-  constants: {
-    contributionOauthUrl: `${String(contributionContentService?.portalUrl || 'https://flowpilot.qlhazycoder.top').replace(/\/+$/, '')}/oauth/`,
-    contributionPortalUrl: String(contributionContentService?.portalUrl || 'https://flowpilot.qlhazycoder.top').replace(/\/+$/, ''),
-    contributionUploadUrl: `${String(contributionContentService?.portalUrl || 'https://flowpilot.qlhazycoder.top').replace(/\/+$/, '')}/upload`,
-  },
-});
-const baseRenderAccountContribution = accountContributionManager?.render
-  || (() => { });
-const renderContributionMode = () => {
-  baseRenderAccountContribution();
-  renderContributionUpdateHint();
-  updateSignupMethodUI({ notify: true });
-};
-const bindAccountContributionEvents = accountContributionManager?.bindEvents
-  || (() => { });
-bindAccountContributionEvents();
+const renderContributionMode = () => {};
 renderStepsList();
 
 async function exportSettingsFile() {
@@ -14488,15 +14385,6 @@ btnCloudflareTempEmailGithub?.addEventListener('click', () => {
   openCloudflareTempEmailRepositoryPage();
 });
 
-extensionUpdateStatus?.addEventListener('click', () => {
-  openReleaseListPage();
-});
-
-btnDismissContributionUpdateHint?.addEventListener('click', (event) => {
-  event.stopPropagation();
-  dismissContributionUpdateHint();
-});
-
 configMenu?.addEventListener('click', (event) => {
   event.stopPropagation();
 });
@@ -14553,10 +14441,6 @@ async function startAutoRunFromCurrentSettings() {
   registerPendingAutoRunStartRunCount(requestedTotalRuns);
 
   // 站点内容刷新只影响提示/广告展示，不应阻塞自动流程启动。
-  refreshContributionContentHint().catch((error) => {
-    console.warn('Failed to refresh contribution content hint before auto run:', error);
-  });
-
   if (typeof persistCurrentSettingsForAction === 'function') {
     await persistCurrentSettingsForAction();
   }
@@ -16164,7 +16048,7 @@ inputAutoDelayMinutes.addEventListener('blur', () => {
 function getPhoneSmsCountrySelectionForProvider(provider = getSelectedPhoneSmsProvider(), options = {}) {
   const normalizedProvider = normalizePhoneSmsProvider(provider);
   const countrySelect = selectHeroSmsCountry || selectHeroSmsCountryFallback;
-  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || HERO_SMS_COUNTRY_SELECTION_MAX));
+  const selectionLimit = Math.max(1, Math.floor(Number(options.maxSelection) || getPhoneSmsCountrySelectionMax(normalizedProvider)));
   const ensureDefault = options.ensureDefault !== false;
   const defaultCountry = normalizedProvider === PHONE_SMS_PROVIDER_FIVE_SIM
     ? { id: DEFAULT_FIVE_SIM_COUNTRY_ID, label: DEFAULT_FIVE_SIM_COUNTRY_LABEL }
@@ -17850,9 +17734,6 @@ updateConfigMenuControls();
 setLocalCpaStep9Mode(DEFAULT_LOCAL_CPA_STEP9_MODE);
 setMail2925Mode(DEFAULT_MAIL_2925_MODE);
 setCloudflareTempEmailLookupMode(DEFAULT_CLOUDFLARE_TEMP_EMAIL_LOOKUP_MODE);
-initializeReleaseInfo().catch((err) => {
-  console.error('Failed to initialize release info:', err);
-});
 Promise.allSettled([
   loadHeroSmsCountries({ silent: true, preferFallbackOnly: true }),
   loadFiveSimCountries({ silent: true, preferFallbackOnly: true }),
@@ -17883,12 +17764,7 @@ Promise.allSettled([
     updatePanelModeUI();
     updateButtonStates();
     updateStatusDisplay(latestState);
-    return refreshContributionContentHint()
-      .catch((error) => {
-        console.warn('Failed to refresh contribution content hint during initialization:', error);
-        return null;
-      })
-      .then(() => maybeShowNewUserGuidePrompt());
+    return maybeShowNewUserGuidePrompt();
   }).catch((err) => {
     console.error('Failed to initialize sidepanel state:', err);
   });
