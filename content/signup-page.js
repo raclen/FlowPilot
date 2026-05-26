@@ -6207,113 +6207,172 @@ async function waitForAddEmailPageReady(timeout = 15000) {
 }
 
 async function waitForAddEmailSubmitOutcome(timeout = 45000) {
+  // 记录开始时间，用于提交后状态等待超时控制。
   const start = Date.now();
+  // 初始化最近一次登录认证状态快照。
   let lastState = inspectLoginAuthState();
 
+  // 在超时窗口内轮询提交后的页面状态。
   while (Date.now() - start < timeout) {
+    // 若用户触发停止，立即中断等待。
     throwIfStopped();
+    // 刷新当前登录认证状态。
     lastState = inspectLoginAuthState();
 
+    // 成功跳到邮箱验证码页时返回成功结果。
     if (lastState.state === 'verification_page') {
       return {
+        // 标记提交成功。
         success: true,
+        // 标记进入验证码页。
         verificationPage: true,
+        // 返回页面显示的邮箱（若可读）。
         displayedEmail: getLoginVerificationDisplayedEmail(),
+        // 附带当前 URL 供上层记录。
         url: location.href,
       };
     }
+    // 某些路径会直接进入 OAuth 同意页，也视为成功。
     if (lastState.state === 'oauth_consent_page') {
       return {
+        // 标记提交成功。
         success: true,
+        // 标记为直接到达 OAuth 同意页。
         directOAuthConsentPage: true,
+        // 附带当前 URL 供上层记录。
         url: location.href,
       };
     }
+    // 若进入认证重试页，返回重试相关状态供上层决策。
     if (lastState.state === 'login_timeout_error_page') {
       return {
+        // 标记命中重试页。
         retryPage: true,
+        // 标记是否触发最大检查次数限制。
         maxCheckAttempts: Boolean(lastState.maxCheckAttemptsBlocked),
+        // 标记是否触发邮箱占用限制。
         emailInUse: Boolean(lastState.emailInUseBlocked),
+        // 附带当前 URL 供上层记录。
         url: location.href,
       };
     }
 
+    // 读取验证码页级别错误文案（若有）。
     const errorText = getVerificationErrorText();
+    // 命中错误文案则返回错误结果。
     if (errorText) {
       return {
+        // 透传错误文案。
         errorText,
+        // 附带当前 URL 供上层记录。
         url: location.href,
       };
     }
 
+    // 若仍在添加邮箱页，读取字段级错误文案。
     const addEmailErrorText = isAddEmailPageReady() ? getVisibleFieldErrorText() : '';
+    // 命中字段错误时返回错误结果。
     if (addEmailErrorText) {
       return {
+        // 透传字段错误文案。
         errorText: addEmailErrorText,
+        // 附带当前 URL 供上层记录。
         url: location.href,
       };
     }
 
+    // 本轮未命中终态，短暂停顿后继续轮询。
     await sleep(200);
   }
 
+  // 超时后抛错，并附带最后状态标签辅助定位问题。
   throw new Error(`提交邮箱后未进入验证码页。当前状态：${getLoginAuthStateLabel(lastState)}。URL: ${lastState?.url || location.href}`);
 }
 
 async function submitAddEmailAndContinue(payload = {}) {
+  // 获取统一延迟执行器，优先使用全局门控。
   const performOperationWithDelay = typeof getOperationDelayRunner === 'function'
+    // 可用时直接使用全局执行器。
     ? getOperationDelayRunner()
+    // 不可用时使用本地回退执行器。
     : async (metadata, operation) => {
+        // 兼容 window/globalThis 环境。
         const rootScope = typeof window !== 'undefined' ? window : globalThis;
+        // 尝试读取全局延迟门控函数。
         const gate = rootScope?.CodexOperationDelay?.performOperationWithDelay;
+        // 有门控时走门控，无门控时直接执行。
         return typeof gate === 'function' ? gate(metadata, operation) : operation();
       };
+  // 归一化邮箱字符串（去空白并转小写）。
   const email = String(payload.email || '').trim().toLowerCase();
+  // 邮箱为空时立即报错。
   if (!email) {
     throw new Error('未提供邮箱地址，无法添加邮箱。');
   }
 
+  // 等待添加邮箱页面完全就绪并获取页面快照。
   const snapshot = await waitForAddEmailPageReady();
+  // 优先使用快照中的邮箱输入框，兜底再次查询。
   const emailInput = snapshot.emailInput || getLoginEmailInput();
+  // 输入框缺失时报错终止。
   if (!emailInput) {
     throw new Error('添加邮箱页未找到邮箱输入框。URL: ' + location.href);
   }
 
+  // 填写前人类化停顿。
   await humanPause(500, 1400);
+  // 通过门控执行邮箱填写动作。
   await performOperationWithDelay({ stepKey: 'oauth-login', kind: 'fill', label: 'add-email' }, async () => {
+    // 写入邮箱并触发表单输入事件。
     fillInput(emailInput, email);
   });
+  // 输出日志：邮箱填写完成。
   log(`步骤 8：已填写邮箱：${email}`);
 
+  // 提交前短暂停顿，等待前端状态同步。
   await sleep(500);
+  // 优先使用快照中的提交按钮，兜底实时查询（允许先拿到 disabled）。
   const submitButton = snapshot.submitButton || getLoginSubmitButton({ allowDisabled: true });
+  // 提交按钮不存在或不可用时报错。
   if (!submitButton || !isActionEnabled(submitButton)) {
     throw new Error('添加邮箱页未找到可点击的继续按钮。URL: ' + location.href);
   }
 
+  // 触发“继续”提交动作。
   await triggerLoginSubmitAction(submitButton, emailInput);
+  // 输出日志：提交已触发，开始等待结果页。
   log('步骤 8：已提交邮箱，正在等待邮箱验证码页...');
 
+  // 等待提交后的页面结果。
   const outcome = await waitForAddEmailSubmitOutcome();
+  // 若错误文案指向邮箱已占用，抛专用错误。
   if (outcome.errorText && (SIGNUP_EMAIL_EXISTS_PATTERN.test(outcome.errorText) || /email_in_use/i.test(outcome.errorText))) {
     throw createStep8EmailInUseError();
   }
+  // 其他错误文案直接抛通用错误。
   if (outcome.errorText) {
     throw new Error(`添加邮箱失败：${outcome.errorText}`);
   }
+  // 若结果显式标记邮箱占用，抛专用错误。
   if (outcome.emailInUse) {
     throw createStep8EmailInUseError();
   }
+  // 若触发最大检查次数，抛专用错误。
   if (outcome.maxCheckAttempts) {
     throw createAuthMaxCheckAttemptsError();
   }
+  // 若落入认证重试页，抛错要求重跑步骤 8。
   if (outcome.retryPage) {
     throw new Error(`添加邮箱后进入认证重试页，请重新执行步骤 8。URL: ${outcome.url}`);
   }
 
+  // 返回提交成功结果与 outcome 详情。
   return {
+    // 标记提交动作已完成。
     submitted: true,
+    // 回传本次提交邮箱。
     email,
+    // 合并结果对象字段。
     ...outcome,
   };
 }
@@ -6327,146 +6386,228 @@ async function submitAddEmailAndContinue(payload = {}) {
 
 async function step8_findAndClick(payload = {}) {
   // 调用链：EXECUTE_NODE(confirm-oauth) 或 STEP8_FIND_AND_CLICK -> 此函数。
+  // 解析可见步骤号，默认使用步骤 9。
   const visibleStep = Math.floor(Number(payload?.visibleStep) || 0) || 9;
+  // 记录日志：开始查找 OAuth 同意页继续按钮。
   log('正在查找 OAuth 同意页的“继续”按钮...', 'info', { step: visibleStep, stepKey: 'confirm-oauth' });
 
+  // 准备“继续”按钮（查找、启用、滚动、稳定）。
   const continueBtn = await prepareStep8ContinueButton();
 
+  // 计算按钮可序列化矩形（供调试器点击坐标使用）。
   const rect = getSerializableRect(continueBtn);
+  // 记录日志：按钮与坐标已就绪。
   log('已找到“继续”按钮并准备好调试器点击坐标。', 'info', { step: visibleStep, stepKey: 'confirm-oauth' });
+  // 返回坐标与按钮文本信息。
   return {
+    // 返回可点击矩形坐标。
     rect,
+    // 返回按钮可见文本。
     buttonText: (continueBtn.textContent || '').trim(),
+    // 返回当前页面 URL。
     url: location.href,
   };
 }
 
 function getStep8State() {
+  // 获取当前页面主“继续”按钮候选。
   const continueBtn = getPrimaryContinueButton();
+  // 获取认证重试页状态（auth 语义）。
   const retryState = getCurrentAuthRetryPageState('auth');
+  // 构建步骤 8 状态快照对象。
   const state = {
+    // 当前 URL。
     url: location.href,
+    // 是否在 OAuth 同意页。
     consentPage: isOAuthConsentPage(),
+    // OAuth 同意页是否准备就绪。
     consentReady: isStep8Ready(),
+    // 是否在验证码页。
     verificationPage: isVerificationPageStillVisible(),
+    // 是否在添加手机号页。
     addPhonePage: isAddPhonePageReady(),
+    // 是否在添加邮箱页。
     addEmailPage: isAddEmailPageReady(),
+    // 是否在手机号验证码页。
     phoneVerificationPage: isPhoneVerificationPageReady(),
+    // 是否命中认证重试页。
     retryPage: Boolean(retryState),
+    // 重试按钮是否可用。
     retryEnabled: Boolean(retryState?.retryEnabled),
+    // 重试页标题是否匹配。
     retryTitleMatched: Boolean(retryState?.titleMatched),
+    // 重试页详情是否匹配。
     retryDetailMatched: Boolean(retryState?.detailMatched),
+    // 是否命中最大检查次数限制。
     maxCheckAttemptsBlocked: Boolean(retryState?.maxCheckAttemptsBlocked),
+    // 是否找到了继续按钮。
     buttonFound: Boolean(continueBtn),
+    // 继续按钮是否可点击。
     buttonEnabled: isButtonEnabled(continueBtn),
+    // 继续按钮文案（若存在）。
     buttonText: continueBtn ? getActionText(continueBtn) : '',
   };
 
+  // 若按钮存在，尝试补充按钮矩形坐标信息。
   if (continueBtn) {
+    // 读取按钮矩形，便于调试器坐标点击。
     try {
       state.rect = getSerializableRect(continueBtn);
     } catch {
+      // 读取失败时回退 null，避免抛错影响状态查询。
       state.rect = null;
     }
   }
 
+  // 返回步骤 8 状态快照。
   return state;
 }
 
 async function step8_triggerContinue(payload = {}) {
+  // 解析可见步骤号，默认步骤 9。
   const visibleStep = Math.floor(Number(payload?.visibleStep) || 0) || 9;
+  // 解析触发策略，默认 requestSubmit。
   const strategy = payload?.strategy || 'requestSubmit';
+  // 准备可点击“继续”按钮（含超时参数透传）。
   const continueBtn = await prepareStep8ContinueButton({
+    // 透传按钮查找超时。
     findTimeoutMs: payload?.findTimeoutMs,
+    // 透传按钮启用等待超时。
     enabledTimeoutMs: payload?.enabledTimeoutMs,
   });
+  // 解析按钮所属 form（原生 form 或最近祖先 form）。
   const form = continueBtn.form || continueBtn.closest('form');
 
+  // 按策略触发“继续”动作。
   switch (strategy) {
+    // 优先策略：通过 requestSubmit 触发表单提交链路。
     case 'requestSubmit':
+      // 缺少可提交 form 时直接报错。
       if (!form || typeof form.requestSubmit !== 'function') {
         throw new Error('“继续”按钮当前不在可提交的 form 中，无法使用 requestSubmit。URL: ' + location.href);
       }
+      // 使用按钮作为 submitter 触发提交。
       form.requestSubmit(continueBtn);
       break;
+    // 备用策略：直接调用原生 click。
     case 'nativeClick':
       continueBtn.click();
       break;
+    // 备用策略：模拟完整点击事件链。
     case 'dispatchClick':
       simulateClick(continueBtn);
       break;
+    // 未知策略直接抛错。
     default:
       throw new Error(`未知的 Step ${visibleStep} 触发策略：${strategy}`);
   }
 
+  // 记录日志：本次采用的触发策略。
   log(`continue button triggered via ${strategy}.`, 'info', { step: visibleStep, stepKey: 'confirm-oauth' });
+  // 返回策略与触发后的最新步骤 8 状态。
   return {
+    // 回传本次触发策略。
     strategy,
+    // 合并当前步骤 8 状态快照。
     ...getStep8State(),
   };
 }
 
 async function prepareStep8ContinueButton(options = {}) {
+  // 解构准备“继续”按钮时的超时参数。
   const {
+    // 查找按钮的超时时间（默认 10 秒）。
     findTimeoutMs = 10000,
+    // 等待按钮可点击的超时时间（默认 8 秒）。
     enabledTimeoutMs = 8000,
   } = options;
 
+  // 在 OAuth 同意页中定位“继续”按钮。
   const continueBtn = await findContinueButton(findTimeoutMs);
+  // 等待按钮进入可点击状态。
   await waitForButtonEnabled(continueBtn, enabledTimeoutMs);
 
+  // 点击前做人类化短暂停顿。
   await humanPause(250, 700);
+  // 将按钮滚动到视口中间，提升点击稳定性。
   continueBtn.scrollIntoView({ behavior: 'auto', block: 'center' });
+  // 主动聚焦按钮，触发潜在的前端启用逻辑。
   continueBtn.focus();
+  // 等待按钮位置稳定，避免动画期间点击偏移。
   await waitForStableButtonRect(continueBtn);
+  // 返回已就绪的“继续”按钮引用。
   return continueBtn;
 }
 
 async function findContinueButton(timeout = 10000) {
+  // 记录查找开始时间，用于超时控制。
   const start = Date.now();
+  // 在超时窗口内轮询查找按钮。
   while (Date.now() - start < timeout) {
+    // 若用户触发停止，立即中断。
     throwIfStopped();
+    // 若已跳到手机号页，说明不在 OAuth 同意页，直接报错。
     if (isAddPhonePageReady()) {
       throw new Error('当前页面已进入手机号页面，不是 OAuth 授权同意页。URL: ' + location.href);
     }
+    // 若已跳到添加邮箱页，也说明不在 OAuth 同意页，直接报错。
     if (isAddEmailPageReady()) {
       throw new Error('当前页面已进入添加邮箱页面，不是 OAuth 授权同意页。URL: ' + location.href);
     }
+    // 获取当前主“继续”按钮候选。
     const button = getPrimaryContinueButton();
+    // 按钮存在且步骤 8 页面状态就绪时返回按钮。
     if (button && isStep8Ready()) {
       return button;
     }
+    // 本轮未命中时短暂停顿后继续轮询。
     await sleep(150);
   }
 
+  // 超时未找到有效“继续”按钮时抛错。
   throw new Error('在 OAuth 同意页未找到“继续”按钮，或页面尚未进入授权同意状态。URL: ' + location.href);
 }
 
 async function waitForButtonEnabled(button, timeout = 8000) {
+  // 记录开始时间，用于可点击等待超时控制。
   const start = Date.now();
+  // 在超时窗口内轮询按钮启用状态。
   while (Date.now() - start < timeout) {
+    // 若用户触发停止，立即中断。
     throwIfStopped();
+    // 按钮已可点击时立即返回。
     if (isButtonEnabled(button)) return;
+    // 按钮未启用时短暂停顿后继续检查。
     await sleep(150);
   }
+  // 长时间不可点击时抛错。
   throw new Error('“继续”按钮长时间不可点击。URL: ' + location.href);
 }
 
 function isButtonEnabled(button) {
+  // 按钮存在、非 disabled 且 aria-disabled 不是 true 才视为启用。
   return Boolean(button)
     && !button.disabled
     && button.getAttribute('aria-disabled') !== 'true';
 }
 
 async function waitForStableButtonRect(button, timeout = 1500) {
+  // 保存上一帧按钮矩形快照。
   let previous = null;
+  // 记录连续稳定采样次数。
   let stableSamples = 0;
+  // 记录开始时间，用于稳定等待超时控制。
   const start = Date.now();
 
+  // 在超时窗口内轮询按钮位置信息。
   while (Date.now() - start < timeout) {
+    // 若用户触发停止，立即中断。
     throwIfStopped();
+    // 读取按钮当前布局矩形。
     const rect = button?.getBoundingClientRect?.();
+    // 仅在矩形有效且有尺寸时参与稳定性判断。
     if (rect && rect.width > 0 && rect.height > 0) {
+      // 生成当前矩形快照对象。
       const snapshot = {
         left: rect.left,
         top: rect.top,
@@ -6474,6 +6615,7 @@ async function waitForStableButtonRect(button, timeout = 1500) {
         height: rect.height,
       };
 
+      // 与上一帧比较：位置与尺寸变化都小于 1 像素视为稳定。
       if (
         previous
         && Math.abs(snapshot.left - previous.left) < 1
@@ -6481,33 +6623,47 @@ async function waitForStableButtonRect(button, timeout = 1500) {
         && Math.abs(snapshot.width - previous.width) < 1
         && Math.abs(snapshot.height - previous.height) < 1
       ) {
+        // 累加稳定采样次数。
         stableSamples += 1;
+        // 连续稳定达到 2 次后认为按钮位置稳定，结束等待。
         if (stableSamples >= 2) {
           return;
         }
       } else {
+        // 出现明显变化时重置稳定计数。
         stableSamples = 0;
       }
 
+      // 更新上一帧快照，供下一轮比较。
       previous = snapshot;
     }
 
+    // 每轮间隔 80ms，兼顾响应速度和负载。
     await sleep(80);
   }
 }
 
 function getSerializableRect(el) {
+  // 读取元素布局矩形。
   const rect = el.getBoundingClientRect();
+  // 若无可点击尺寸则抛错，避免后续坐标点击失败。
   if (!rect.width || !rect.height) {
     throw new Error('滚动后“继续”按钮没有可点击尺寸。URL: ' + location.href);
   }
 
+  // 返回可序列化矩形信息（含中心点坐标）。
   return {
+    // 元素左上角 X。
     left: rect.left,
+    // 元素左上角 Y。
     top: rect.top,
+    // 元素宽度。
     width: rect.width,
+    // 元素高度。
     height: rect.height,
+    // 元素中心点 X。
     centerX: rect.left + (rect.width / 2),
+    // 元素中心点 Y。
     centerY: rect.top + (rect.height / 2),
   };
 }
@@ -6517,45 +6673,59 @@ function getSerializableRect(el) {
 // ============================================================
 
 function getStep5DirectCompletionPayload({ isAgeMode = false, navigationStarted = false, outcome = null } = {}) {
+  // 初始化步骤 5 完成上报 payload 的基础字段。
   const payload = {
+    // 标记资料提交动作已执行。
     profileSubmitted: true,
+    // 标记提交后状态检查已执行。
     postSubmitChecked: true,
   };
+  // 若本次走年龄模式，补充 ageMode 标志。
   if (isAgeMode) {
     payload.ageMode = true;
   }
+  // 若检测到页面已开始导航，补充导航标志。
   if (navigationStarted) {
     payload.navigationStarted = true;
   }
+  // 若有 outcome.state，写入结果状态字段。
   if (outcome?.state) {
     payload.outcome = outcome.state;
   }
+  // 若有 outcome.url，写入结果 URL 字段。
   if (outcome?.url) {
     payload.url = outcome.url;
   }
+  // 返回构建完成的上报 payload。
   return payload;
 }
 
 function isCombinedSignupVerificationProfilePage() {
+  // 先要求当前处于邮箱验证码页且验证码区可见。
   if (!isEmailVerificationPage() || !isVerificationPageStillVisible()) {
     return false;
   }
 
+  // 组合页应包含 register 验证表单 action。
   if (!document.querySelector('form[action*="email-verification/register" i]')) {
     return false;
   }
 
+  // 组合页必须存在且可见姓名输入框。
   const nameInput = document.querySelector('input[name="name"], input[autocomplete="name"]');
   if (!nameInput || !isVisibleElement(nameInput)) {
     return false;
   }
 
+  // 若存在可见年龄输入框，可直接判定是组合页。
   const ageInput = document.querySelector('input[name="age"]');
   if (ageInput && isVisibleElement(ageInput)) {
     return true;
   }
 
+  // 否则继续检测生日 spinbutton 年字段。
   const yearSpinner = document.querySelector('[role="spinbutton"][data-type="year"]');
+  // 继续检测生日 spinbutton 月字段。
   const monthSpinner = document.querySelector('[role="spinbutton"][data-type="month"]');
   const daySpinner = document.querySelector('[role="spinbutton"][data-type="day"]');
   return Boolean(
@@ -6569,66 +6739,97 @@ function isCombinedSignupVerificationProfilePage() {
 }
 
 async function waitForCombinedSignupVerificationProfilePage(timeout = 2500) {
+  // 记录开始时间，用于控制整体轮询超时。
   const start = Date.now();
 
+  // 在超时窗口内持续判断是否进入“验证码+资料”组合页。
   while (Date.now() - start < timeout) {
+    // 一旦检测到目标页面，立即返回 true。
     if (isCombinedSignupVerificationProfilePage()) {
       return true;
     }
+    // 页面尚未就绪时短暂停顿，避免空转占用 CPU。
     await sleep(100);
   }
 
+  // 超时后再做一次最终检测，返回当前真实状态。
   return isCombinedSignupVerificationProfilePage();
 }
 
 function getStep5ProfilePathPatterns() {
+  // 返回步骤 5 资料页相关路径正则，用于 URL 识别。
   return [
+    // 兼容 create-account/profile 路径。
     /\/create-account\/profile(?:[/?#]|$)/i,
+    // 兼容 u/signup/profile 路径。
     /\/u\/signup\/profile(?:[/?#]|$)/i,
+    // 兼容 signup/profile 路径。
     /\/signup\/profile(?:[/?#]|$)/i,
+    // 兼容 about-you 路径。
     /\/about-you(?:[/?#]|$)/i,
   ];
 }
 
 function getStep5AuthRetryPathPatterns() {
+  // 若提供了通用 signup 重试路径函数，则优先复用其结果。
   const signupPatterns = typeof getSignupAuthRetryPathPatterns === 'function'
+    // 有函数时获取其返回值。
     ? getSignupAuthRetryPathPatterns()
+    // 无函数时回退为空数组。
     : [];
+  // 合并通用重试路径与步骤 5 资料页路径，形成完整匹配集。
   return [
+    // 展开通用 signup 重试路径。
     ...signupPatterns,
+    // 展开步骤 5 资料页路径。
     ...getStep5ProfilePathPatterns(),
   ];
 }
 
 function isStep5ProfilePageUrl(rawUrl = location.href) {
+  // 复用通用资料页 URL 判断器，保持判定口径一致。
   return isSignupProfilePageUrl(rawUrl);
 }
 
 function getStep5AuthRetryPageState() {
+  // 优先使用新版超时错误页状态检测器（可传路径规则）。
   if (typeof getAuthTimeoutErrorPageState === 'function') {
+    // 返回基于步骤 5 路径集合的认证重试页状态。
     return getAuthTimeoutErrorPageState({
+      // 注入步骤 5 认证重试路径匹配列表。
       pathPatterns: getStep5AuthRetryPathPatterns(),
     });
   }
 
+  // 回退到旧版“当前认证重试页状态”检测器。
   if (typeof getCurrentAuthRetryPageState === 'function') {
+    // 传入 signup 流程标识获取对应重试态。
     return getCurrentAuthRetryPageState('signup');
   }
 
+  // 两种检测器都不可用时返回 null，表示未知/未命中。
   return null;
 }
 
 function getStep5SubmitButton() {
+  // 先按标准 submit 选择器直取提交按钮。
   const direct = document.querySelector('button[type="submit"], input[type="submit"]');
+  // 命中且可见时直接返回，避免不必要的候选遍历。
   if (direct && isVisibleElement(direct)) {
     return direct;
   }
 
+  // 兜底收集可点击元素候选集合。
   const candidates = document.querySelectorAll('button, [role="button"], input[type="button"], input[type="submit"]');
+  // 在候选中按可见性与文案匹配提交按钮语义。
   return Array.from(candidates).find((el) => {
+    // 不可见元素直接跳过。
     if (!isVisibleElement(el)) return false;
+    // 优先使用统一 action 文案提取函数。
     const text = typeof getActionText === 'function'
+      // 可用时走统一提取器。
       ? getActionText(el)
+      // 不可用时本地拼接常见文本来源。
       : [
         el?.textContent,
         el?.value,
@@ -6639,26 +6840,36 @@ function getStep5SubmitButton() {
         .join(' ')
         .replace(/\s+/g, ' ')
         .trim();
+    // 匹配多语言“完成创建/继续/同意”等提交文案。
     return /完成|创建|create|continue|finish|done|agree|完了|作成|アカウント作成|アカウントを作成|続行|続ける|次へ|同意/i.test(text);
+  // 未命中任何候选时返回 null。
   }) || null;
 }
 
 async function waitForStep5SubmitButton(timeout = 5000) {
+  // 记录开始时间，用于提交按钮等待超时控制。
   const start = Date.now();
 
+  // 在超时窗口内轮询查询提交按钮。
   while (Date.now() - start < timeout) {
+    // 若用户触发停止，立即中断等待。
     throwIfStopped();
+    // 获取当前可用的步骤 5 提交按钮。
     const button = getStep5SubmitButton();
+    // 命中后立即返回按钮引用。
     if (button) {
       return button;
     }
+    // 未命中时短暂停顿后继续轮询。
     await sleep(150);
   }
 
+  // 等待超时仍未命中时返回 null。
   return null;
 }
 
 function isStep5SubmitButtonClickable(button) {
+  // 按钮不存在、不可见、disabled 或 aria-disabled 时判定不可点击。
   if (
     !button
     || !isVisibleElement(button)
@@ -6668,11 +6879,14 @@ function isStep5SubmitButtonClickable(button) {
     return false;
   }
 
+  // 读取 aria-busy 属性并归一化，用于识别忙碌态。
   const ariaBusy = String(button.getAttribute?.('aria-busy') || '').trim().toLowerCase();
+  // aria-busy=true 时判定不可点击。
   if (ariaBusy === 'true') {
     return false;
   }
 
+  // 汇总常见 data-* 忙碌属性，识别 loading/pending/submitting。
   const pendingAttr = [
     button.getAttribute?.('data-loading'),
     button.getAttribute?.('data-pending'),
@@ -6682,10 +6896,12 @@ function isStep5SubmitButtonClickable(button) {
     .map((value) => String(value || '').trim().toLowerCase())
     .filter(Boolean)
     .join(' ');
+  // 属性中出现忙碌关键词时判定不可点击。
   if (/\b(?:true|loading|pending|submitting|busy)\b/.test(pendingAttr)) {
     return false;
   }
 
+  // 若按钮祖先容器处于忙碌态，也判定当前按钮不可点击。
   const pendingAncestor = button.closest?.([
     '[aria-busy="true"]',
     '[data-loading="true"]',
@@ -6695,106 +6911,154 @@ function isStep5SubmitButtonClickable(button) {
     '[data-state="pending"]',
     '[data-state="submitting"]',
   ].join(', '));
+  // 命中忙碌祖先时直接返回 false。
   if (pendingAncestor) {
     return false;
   }
 
+  // 准备读取计算样式，用于进一步判断交互可达性。
   let style = null;
+  // 尝试读取按钮的 computed style。
   try {
+    // 在浏览器环境且支持 getComputedStyle 时获取样式对象。
     style = typeof window !== 'undefined' && window.getComputedStyle
       ? window.getComputedStyle(button)
       : null;
   } catch {
+    // 读取样式异常时回退为 null，不中断主流程。
     style = null;
   }
 
+  // pointer-events:none 表示无法点击。
   if (style?.pointerEvents === 'none') {
     return false;
   }
 
+  // 解析 opacity 以识别明显禁用态样式。
   const opacity = Number.parseFloat(style?.opacity || '');
+  // 透明度明显偏低时视为不可点击。
   if (Number.isFinite(opacity) && opacity < 0.8) {
     return false;
   }
 
+  // 通过全部检查后视为可点击。
   return true;
 }
 
 function isStep5ProfileStillVisible() {
+  // URL 仍匹配步骤 5 资料页时，直接判定页面可见。
   if (isStep5ProfilePageUrl()) {
     return true;
   }
 
+  // 回退到步骤 5 就绪检测器（若可用），否则默认 false。
   return typeof isStep5Ready === 'function' ? isStep5Ready() : false;
 }
 
 function getStep5PostSubmitSuccessState() {
+  // 若当前仍是认证重试页，则不能判定为提交成功。
   if (getStep5AuthRetryPageState()) {
     return null;
   }
 
+  // 若已进入 ChatGPT 登录后主页，返回对应成功态。
   if (isLikelyLoggedInChatgptHomeUrl()) {
     return {
+      // 成功态：已登录并进入首页。
       state: 'logged_in_home',
+      // 附带当前 URL 供上层记录。
       url: location.href,
     };
   }
 
+  // 若进入 OAuth 同意页，返回对应成功态。
   if (typeof isOAuthConsentPage === 'function' && isOAuthConsentPage()) {
     return {
+      // 成功态：进入 OAuth 授权确认页。
       state: 'oauth_consent',
+      // 附带当前 URL 供上层记录。
       url: location.href,
     };
   }
 
+  // 若进入添加手机号页，返回对应成功态。
   if (typeof isAddPhonePageReady === 'function' && isAddPhonePageReady()) {
     return {
+      // 成功态：进入手机号补充流程。
       state: 'add_phone',
+      // 附带当前 URL 供上层记录。
       url: location.href,
     };
   }
 
+  // 若已离开步骤 5 资料页，进一步判断是否属于可接受离开态。
   if (!isStep5ProfileStillVisible()) {
+    // 尝试解析当前 URL 主机名。
     try {
+      // 归一化 location.href 并构造 URL 对象。
       const parsed = new URL(String(location.href || '').trim());
+      // 获取并小写化 host。
       const host = String(parsed.hostname || '').toLowerCase();
+      // 若仍停留认证域，先不判成功，返回 null 继续等待上层处理。
       if (['auth.openai.com', 'auth0.openai.com', 'accounts.openai.com'].includes(host)) {
         return null;
       }
     } catch {
       // 回落到通用的 "left_profile" 成功状态分支。
     }
+    // 离开资料页且不在认证域时，返回通用离页成功态。
     return {
+      // 成功态：已离开 profile 页面。
       state: 'left_profile',
+      // 附带当前 URL 供上层记录。
       url: location.href,
     };
   }
 
+  // 其余情况视为尚未确定成功态。
   return null;
 }
 
 function getStep5SubmitState() {
+  // 读取“认证重试页”状态，用于判断是否仍卡在重试流程。
   const retryState = getStep5AuthRetryPageState();
+  // 读取“提交成功后页面”状态，用于判断是否已经离开资料页。
   const successState = getStep5PostSubmitSuccessState();
+  // 读取步骤 5 可见错误文案，便于上报具体错误原因。
   const errorText = typeof getStep5ErrorText === 'function' ? getStep5ErrorText() : '';
+  // 默认当前域名不是 signup 认证域。
   let signupAuthHost = false;
+  // 尝试解析当前 URL，识别是否落在认证域。
   try {
+    // 对 location.href 做字符串归一化并构造 URL 对象。
     const parsed = new URL(String(location.href || '').trim());
+    // 仅当 host 在已知认证域名单中时，标记为 true。
     signupAuthHost = ['auth.openai.com', 'auth0.openai.com', 'accounts.openai.com']
       .includes(String(parsed.hostname || '').toLowerCase());
   } catch {
+    // URL 解析失败时按非认证域处理，避免抛错中断状态查询。
     signupAuthHost = false;
   }
 
+  // 汇总步骤 5 提交后状态快照，供后台轮询与决策使用。
   return {
+    // 当前页面地址，便于上层日志与诊断。
     url: location.href,
+    // 是否命中认证重试页。
     retryPage: Boolean(retryState),
+    // 重试按钮是否可点击。
     retryEnabled: Boolean(retryState?.retryEnabled),
+    // 是否触发“检查次数上限”阻断。
     maxCheckAttemptsBlocked: Boolean(retryState?.maxCheckAttemptsBlocked),
+    // 是否触发“用户已存在”阻断。
     userAlreadyExistsBlocked: Boolean(retryState?.userAlreadyExistsBlocked),
+    // 成功状态标识（若无则返回空字符串）。
     successState: successState?.state || '',
+    // 资料页是否仍可见。
     profileVisible: isStep5ProfileStillVisible(),
+    // 当前可读错误文案。
     errorText,
+    // 认证域上既非重试页、也非成功态、也看不到资料页时，视为未知认证页。
     unknownAuthPage: Boolean(
       signupAuthHost
       && !retryState
@@ -6805,155 +7069,240 @@ function getStep5SubmitState() {
 }
 
 async function recoverStep5SubmitRetryPage(payload = {}) {
+  // 调用通用认证重试恢复器，并固定为 signup 的步骤 5 语义参数。
   return recoverCurrentAuthRetryPage({
+    // 透传外部 payload，允许调用方覆盖部分默认行为。
     ...payload,
+    // 指定流程类型为 signup。
     flow: 'signup',
+    // 默认日志文案，可被 payload.logLabel 覆盖。
     logLabel: payload?.logLabel || '步骤 5：资料提交后检测到认证重试页，正在点击“重试”恢复',
+    // 默认最多点击 2 次“重试”。
     maxClickAttempts: payload?.maxClickAttempts ?? 2,
+    // 默认使用步骤 5 的认证重试路径匹配规则。
     pathPatterns: Array.isArray(payload?.pathPatterns) ? payload.pathPatterns : getStep5AuthRetryPathPatterns(),
+    // 固定上报步骤号为 5。
     step: 5,
+    // 默认恢复超时 12 秒。
     timeoutMs: payload?.timeoutMs ?? 12000,
   });
 }
 
 function installStep5NavigationCompletionReporter(completeOnce) {
+  // 若当前环境不是浏览器窗口，返回空清理函数。
   if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
     return () => {};
   }
 
+  // 定义导航开始时的上报逻辑，避免页面跳转后来不及 reportComplete。
   const onNavigationStarted = () => {
+    // 通过 completeOnce 上报“已开始导航”的完成态。
     completeOnce({
+      // 标记这次完成来自导航开始事件。
       navigationStarted: true,
+      // 携带最小结果对象，便于后台识别。
       outcome: {
+        // 状态类型：已开始导航。
         state: 'navigation_started',
+        // 记录导航发生时的 URL。
         url: location.href,
       },
     });
   };
 
+  // 监听 pagehide，覆盖常见离页时机。
   window.addEventListener('pagehide', onNavigationStarted, { once: true });
+  // 监听 beforeunload，覆盖另一类离页时机。
   window.addEventListener('beforeunload', onNavigationStarted, { once: true });
 
+  // 返回清理函数，供调用方在完成后解除监听。
   return () => {
+    // 解除 pagehide 监听，避免重复触发。
     window.removeEventListener('pagehide', onNavigationStarted);
+    // 解除 beforeunload 监听，避免重复触发。
     window.removeEventListener('beforeunload', onNavigationStarted);
   };
 }
 
 async function waitForStep5SubmitOutcome(options = {}) {
+  // 解构等待参数并应用默认值。
   const {
+    // 总超时时间：120 秒。
     timeoutMs = 120000,
+    // 最多自动恢复认证重试页次数：2 次。
     maxAuthRetryRecoveries = 2,
+    // 最多重复点击提交次数：3 次（含首次点击后的补点）。
     maxSubmitClicks = 3,
+    // 两次补点间隔：3.5 秒。
     retryClickIntervalMs = 3500,
   } = options;
+  // 记录轮询开始时间。
   const start = Date.now();
+  // 记录已执行的认证重试恢复次数。
   let authRetryRecoveryCount = 0;
+  // 记录提交按钮点击次数（初始视为已点击 1 次）。
   let submitClickCount = 1;
+  // 记录最近一次点击提交按钮的时间戳。
   let lastSubmitClickAt = Date.now();
+  // 缓存最近一次可读错误文案。
   let lastStep5Error = '';
 
+  // 在总超时范围内循环观察页面状态。
   while (Date.now() - start < timeoutMs) {
+    // 若用户触发停止，立即中断等待。
     throwIfStopped();
 
+    // 先判断是否进入认证重试页。
     const retryState = getStep5AuthRetryPageState();
+    // 若提示用户已存在，抛专用错误并终止流程。
     if (retryState?.userAlreadyExistsBlocked) {
       throw createSignupUserAlreadyExistsError();
     }
+    // 若提示检查次数超限，抛专用错误并终止流程。
     if (retryState?.maxCheckAttemptsBlocked) {
       throw createAuthMaxCheckAttemptsError();
     }
+    // 若确实在重试页，尝试自动恢复。
     if (retryState) {
+      // 达到恢复上限后直接报错，避免无限重试。
       if (authRetryRecoveryCount >= maxAuthRetryRecoveries) {
         throw new Error(`步骤 5：资料提交后连续进入认证重试页 ${maxAuthRetryRecoveries} 次，页面仍未恢复。URL: ${location.href}`);
       }
+      // 增加恢复计数。
       authRetryRecoveryCount += 1;
+      // 写入警告日志，提示正在自动恢复。
       log(`步骤 5：资料提交后进入认证重试页，正在自动恢复（${authRetryRecoveryCount}/${maxAuthRetryRecoveries}）...`, 'warn');
+      // 调用通用恢复逻辑点击“重试”并等待页面返回。
       await recoverCurrentAuthRetryPage({
+        // 固定流程类型为 signup。
         flow: 'signup',
+        // 恢复操作日志文案。
         logLabel: '步骤 5：资料提交后检测到认证重试页，正在点击“重试”恢复',
+        // 单次恢复最多点击 2 次。
         maxClickAttempts: 2,
+        // 使用步骤 5 的路径匹配。
         pathPatterns: getStep5AuthRetryPathPatterns(),
+        // 固定步骤号为 5。
         step: 5,
+        // 单次恢复超时 12 秒。
         timeoutMs: 12000,
       });
+      // 重置最近提交点击时间，避免立刻触发补点。
       lastSubmitClickAt = Date.now();
+      // 本轮处理完毕，进入下一轮状态观察。
       continue;
     }
 
+    // 若未在重试页，再检查是否已达到成功态。
     const successState = getStep5PostSubmitSuccessState();
+    // 成功态命中后直接返回结果。
     if (successState) {
       return successState;
     }
 
+    // 拉取步骤 5 页面错误文案（若有）。
     const step5Error = typeof getStep5ErrorText === 'function' ? getStep5ErrorText() : '';
+    // 缓存最后一次错误文案，超时时用于报错提示。
     if (step5Error) {
       lastStep5Error = step5Error;
     }
 
+    // 仍停留资料页且满足补点条件时，尝试再次点击提交按钮。
     if (
       isStep5ProfileStillVisible()
       && submitClickCount < maxSubmitClicks
       && Date.now() - lastSubmitClickAt >= retryClickIntervalMs
     ) {
+      // 获取当前“完成帐户创建”按钮。
       const submitButton = getStep5SubmitButton();
+      // 按钮可点击时执行补点。
       if (isStep5SubmitButtonClickable(submitButton)) {
+        // 递增提交点击次数。
         submitClickCount += 1;
+        // 写入警告日志，标记第几次补点。
         log(`步骤 5：资料提交后仍停留在资料页，正在重新点击“完成帐户创建”（第 ${submitClickCount}/${maxSubmitClicks} 次）...`, 'warn');
+        // 人类化暂停，降低行为过快风险。
         await humanPause(350, 900);
+        // 触发提交按钮点击。
         simulateClick(submitButton);
+        // 更新时间戳，开始新的补点冷却窗口。
         lastSubmitClickAt = Date.now();
+        // 给予页面短暂响应时间再继续观察。
         await sleep(1000);
+        // 进入下一轮轮询。
         continue;
       }
     }
 
+    // 本轮没有状态变化，短暂休眠后继续轮询。
     await sleep(250);
   }
 
+  // 超时后再次检查重试页状态，尽量给出明确错误类型。
   const finalRetryState = getStep5AuthRetryPageState();
+  // 若最终命中“用户已存在”，抛专用错误。
   if (finalRetryState?.userAlreadyExistsBlocked) {
     throw createSignupUserAlreadyExistsError();
   }
+  // 若最终命中“检查次数超限”，抛专用错误。
   if (finalRetryState?.maxCheckAttemptsBlocked) {
     throw createAuthMaxCheckAttemptsError();
   }
+  // 若最终仍在重试页，抛自动恢复失败错误。
   if (finalRetryState) {
     throw new Error(`步骤 5：资料提交后仍停留在认证重试页，自动恢复未完成。URL: ${location.href}`);
   }
 
+  // 再次检查最终是否其实已经成功。
   const finalSuccessState = getStep5PostSubmitSuccessState();
+  // 若最终成功则返回成功态。
   if (finalSuccessState) {
     return finalSuccessState;
   }
 
+  // 汇总最终可见错误文案与历史错误文案。
   const finalStep5Error = (typeof getStep5ErrorText === 'function' ? getStep5ErrorText() : '') || lastStep5Error;
+  // 有错误文案则抛带详情错误。
   if (finalStep5Error) {
     throw new Error(`步骤 5：资料提交后页面返回错误：${finalStep5Error}。URL: ${location.href}`);
   }
 
+  // 走到这里表示超时且无明确错误，抛兜底超时异常。
   throw new Error(`步骤 5：资料提交后未检测到页面跳转或恢复成功（已点击提交 ${submitClickCount}/${maxSubmitClicks} 次）。URL: ${location.href}`);
 }
 
 async function step5_fillNameBirthday(payload) {
   // 调用链：EXECUTE_NODE(fill-profile)；也会在 fillVerificationCode(step=4) 的组合页场景被前置调用。
+  // 从 payload 中解构资料字段与 prefillOnly 标志。
   const { firstName, lastName, age, year, month, day, prefillOnly = false } = payload;
+  // 姓名缺失时立即报错，避免提交无效数据。
   if (!firstName || !lastName) throw new Error('未提供姓名数据。');
+  // 获取统一延迟执行器，优先使用全局防风控门控。
   const performOperationWithDelay = typeof getOperationDelayRunner === 'function'
+    // 若可用则直接使用全局延迟执行器。
     ? getOperationDelayRunner()
+    // 若不可用则使用本地回退实现。
     : async (metadata, operation) => {
+        // 兼容 window/globalThis 运行环境。
         const rootScope = typeof window !== 'undefined' ? window : globalThis;
+        // 再次尝试从全局读取门控函数。
         const gate = rootScope?.CodexOperationDelay?.performOperationWithDelay;
+        // 门控存在则走门控，否则直接执行操作。
         return typeof gate === 'function' ? gate(metadata, operation) : operation();
       };
 
+  // 若没有明确年龄则尝试根据出生年推导年龄。
   const resolvedAge = age ?? (year ? new Date().getFullYear() - Number(year) : null);
+  // 检查生日三元组是否完整且可转为数字。
   const hasBirthdayData = [year, month, day].every(value => value != null && !Number.isNaN(Number(value)));
+  // 生日与年龄都不可用时直接报错。
   if (!hasBirthdayData && (resolvedAge == null || Number.isNaN(Number(resolvedAge)))) {
     throw new Error('未提供生日或年龄数据。');
   }
 
+  // 组装全名字符串用于填写 name 字段。
   const fullName = `${firstName} ${lastName}`;
+  // 输出日志：开始填写姓名。
   log(`步骤 5：正在填写姓名：${fullName}`);
 
   // 实际 DOM 结构：
@@ -6962,48 +7311,80 @@ async function step5_fillNameBirthday(payload) {
   // - 年龄：<input name="age" type="text|number">
 
   // --- 姓名（单字段，不拆分名/姓）---
+  // 声明姓名输入框变量，稍后等待并赋值。
   let nameInput = null;
+  // 在限定时间内等待姓名输入框出现。
   try {
+    // 兼容多语言 placeholder 与 autocomplete 选择器。
     nameInput = await waitForElement(
       'input[name="name"], input[placeholder*="全名"], input[placeholder*="氏名"], input[placeholder*="名前"], input[placeholder*="お名前"], input[autocomplete="name"]',
       10000
     );
   } catch {
+    // 等待失败则抛出明确错误信息。
     throw new Error('未找到姓名输入框。URL: ' + location.href);
   }
+  // 填写前做随机人类化停顿。
   await humanPause(500, 1300);
+  // 通过统一延迟门控执行姓名填写动作。
   await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'fill', label: 'fill-name' }, async () => {
+    // 写入全名到输入框并触发必要事件。
     fillInput(nameInput, fullName);
   });
+  // 输出日志：姓名填写完成。
   log(`步骤 5：姓名已填写：${fullName}`);
 
+  // 标记是否进入“生日模式”（而非年龄模式）。
   let birthdayMode = false;
+  // 年龄输入框引用。
   let ageInput = null;
+  // 生日年 spinbutton 引用。
   let yearSpinner = null;
+  // 生日月 spinbutton 引用。
   let monthSpinner = null;
+  // 生日日 spinbutton 引用。
   let daySpinner = null;
+  // 隐藏 birthday 输入框引用。
   let hiddenBirthday = null;
+  // React Aria 年份下拉引用。
   let yearReactSelect = null;
+  // React Aria 月份下拉引用。
   let monthReactSelect = null;
+  // React Aria 日期下拉引用。
   let dayReactSelect = null;
+  // 可见年龄输入框标记。
   let visibleAgeInput = false;
+  // 可见 spinbutton 生日输入标记。
   let visibleBirthdaySpinners = false;
+  // 可见 React Aria 生日下拉标记。
   let visibleBirthdaySelects = false;
+  // 根据候选标签名称查找可用的 React Aria 生日下拉。
   const findBirthdaySelect = (...labels) => labels
     .map((label) => findBirthdayReactAriaSelect(label))
     .find(Boolean) || null;
 
+  // 最多轮询 100 次等待生日/年龄控件渲染完成。
   for (let i = 0; i < 100; i++) {
+    // 查询原生 spinbutton 年字段。
     yearSpinner = document.querySelector('[role="spinbutton"][data-type="year"]');
+    // 查询原生 spinbutton 月字段。
     monthSpinner = document.querySelector('[role="spinbutton"][data-type="month"]');
+    // 查询原生 spinbutton 日字段。
     daySpinner = document.querySelector('[role="spinbutton"][data-type="day"]');
+    // 查询隐藏 birthday 字段。
     hiddenBirthday = document.querySelector('input[name="birthday"]');
+    // 查询年龄输入框。
     ageInput = document.querySelector('input[name="age"]');
+    // 查询 React Aria 年下拉（中英标签）。
     yearReactSelect = findBirthdaySelect('年', 'Year');
+    // 查询 React Aria 月下拉（中英标签）。
     monthReactSelect = findBirthdaySelect('月', 'Month');
+    // 查询 React Aria 日下拉（中英标签）。
     dayReactSelect = findBirthdaySelect('天', '日', 'Day');
 
+    // 判断年龄输入是否可见。
     visibleAgeInput = Boolean(ageInput && isVisibleElement(ageInput));
+    // 判断三组 spinbutton 是否同时可见。
     visibleBirthdaySpinners = Boolean(
       yearSpinner
       && monthSpinner
@@ -7012,6 +7393,7 @@ async function step5_fillNameBirthday(payload) {
       && isVisibleElement(monthSpinner)
       && isVisibleElement(daySpinner)
     );
+    // 判断三组 React Aria 按钮是否同时可见。
     visibleBirthdaySelects = Boolean(
       yearReactSelect?.button
       && monthReactSelect?.button
@@ -7021,126 +7403,197 @@ async function step5_fillNameBirthday(payload) {
       && isVisibleElement(dayReactSelect.button)
     );
 
+    // 若先看到年龄输入，退出等待循环，走年龄模式。
     if (visibleAgeInput) break;
+    // 若看到任一生日输入形态，标记生日模式并退出循环。
     if (visibleBirthdaySpinners || visibleBirthdaySelects) {
       birthdayMode = true;
       break;
     }
+    // 控件尚未稳定渲染，短暂停顿后继续轮询。
     await sleep(100);
   }
 
+  // 生日模式：优先按 year/month/day 填写。
   if (birthdayMode) {
+    // 生日数据缺失时直接报错。
     if (!hasBirthdayData) {
       throw new Error('检测到生日字段，但未提供生日数据。');
     }
 
+    // 重新查询 spinbutton 年字段，避免使用过期引用。
     const yearSpinner = document.querySelector('[role="spinbutton"][data-type="year"]');
+    // 重新查询 spinbutton 月字段，避免使用过期引用。
     const monthSpinner = document.querySelector('[role="spinbutton"][data-type="month"]');
+    // 重新查询 spinbutton 日字段，避免使用过期引用。
     const daySpinner = document.querySelector('[role="spinbutton"][data-type="day"]');
+    // 重新查询 React Aria 年下拉。
     const yearReactSelect = findBirthdaySelect('年', 'Year');
+    // 重新查询 React Aria 月下拉。
     const monthReactSelect = findBirthdaySelect('月', 'Month');
+    // 重新查询 React Aria 日下拉。
     const dayReactSelect = findBirthdaySelect('天', '日', 'Day');
 
+    // 若三组 React Aria 原生 select 均可用，则走下拉选择路径。
     if (yearReactSelect?.nativeSelect && monthReactSelect?.nativeSelect && dayReactSelect?.nativeSelect) {
+      // 组装目标生日字符串（YYYY-MM-DD）。
       const desiredDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      // 查询隐藏 birthday 字段用于回读校验。
       const hiddenBirthday = document.querySelector('input[name="birthday"]');
 
+      // 输出日志：进入 React Aria 生日填写流程。
       log('步骤 5：检测到 React Aria 下拉生日字段，正在填写生日...');
+      // 选择年份前的人类化停顿。
       await humanPause(450, 1100);
+      // 通过门控选择年份。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'select', label: 'select-birthday-year' }, async () => {
         await setReactAriaBirthdaySelect(yearReactSelect, year);
       });
+      // 选择月份前的人类化停顿。
       await humanPause(250, 650);
+      // 通过门控选择月份。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'select', label: 'select-birthday-month' }, async () => {
         await setReactAriaBirthdaySelect(monthReactSelect, month);
       });
+      // 选择日期前的人类化停顿。
       await humanPause(250, 650);
+      // 通过门控选择日期。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'select', label: 'select-birthday-day' }, async () => {
         await setReactAriaBirthdaySelect(dayReactSelect, day);
       });
 
+      // 若存在隐藏 birthday 字段，则执行值回读验证。
       if (hiddenBirthday) {
+        // 记录验证起始时间。
         const start = Date.now();
+        // 在 2 秒内轮询等待隐藏字段写入期望值。
         while (Date.now() - start < 2000) {
+          // 值达到预期时提前结束等待。
           if ((hiddenBirthday.value || '') === desiredDate) break;
+          // 尚未更新则短暂休眠再检查。
           await sleep(100);
         }
 
+        // 超时后仍未写入则抛错，避免误判成功。
         if ((hiddenBirthday.value || '') !== desiredDate) {
           throw new Error(`生日值未成功写入页面。期望 ${desiredDate}，实际 ${(hiddenBirthday.value || '空')}。`);
         }
       }
 
+      // 输出日志：React Aria 生日填写完成。
       log(`步骤 5：React Aria 生日已填写：${desiredDate}`);
     }
 
+    // 若原生 spinbutton 三字段均可用，则执行键盘模拟填写。
     if (yearSpinner && monthSpinner && daySpinner) {
+      // 输出日志：进入 spinbutton 生日填写流程。
       log('步骤 5：检测到生日字段，正在填写生日...');
 
+      // 定义通用 spinbutton 填值函数，模拟用户输入行为。
       async function setSpinButton(el, value) {
+        // 聚焦到当前 spinbutton。
         el.focus();
+        // 等待焦点稳定。
         await sleep(100);
+        // 全选旧值，准备覆盖输入。
         document.execCommand('selectAll', false, null);
+        // 给予浏览器处理选区的短暂停顿。
         await sleep(50);
 
+        // 统一将输入值转为字符串逐字符输入。
         const valueStr = String(value);
+        // 遍历每个字符发送键盘与输入事件。
         for (const char of valueStr) {
+          // 分发 keydown 事件。
           el.dispatchEvent(new KeyboardEvent('keydown', { key: char, code: `Digit${char}`, bubbles: true }));
+          // 分发 keypress 事件。
           el.dispatchEvent(new KeyboardEvent('keypress', { key: char, code: `Digit${char}`, bubbles: true }));
+          // 分发 beforeinput 事件。
           el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: char, bubbles: true }));
+          // 分发 input 事件。
           el.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: char, bubbles: true }));
+          // 字符间短暂停顿，模拟人类输入节奏。
           await sleep(50);
         }
 
+        // 发送 Tab keyup 触发组件可能的 blur/commit 逻辑。
         el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', code: 'Tab', bubbles: true }));
+        // 失焦以触发可能的校验或格式化。
         el.blur();
+        // 等待组件处理失焦事件。
         await sleep(100);
       }
 
+      // 填写年份前的人类化停顿。
       await humanPause(450, 1100);
+      // 通过门控填写年份。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'fill', label: 'fill-birthday-year' }, async () => {
         await setSpinButton(yearSpinner, year);
       });
+      // 填写月份前的人类化停顿。
       await humanPause(250, 650);
+      // 通过门控填写月份（补零）。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'fill', label: 'fill-birthday-month' }, async () => {
         await setSpinButton(monthSpinner, String(month).padStart(2, '0'));
       });
+      // 填写日期前的人类化停顿。
       await humanPause(250, 650);
+      // 通过门控填写日期（补零）。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'fill', label: 'fill-birthday-day' }, async () => {
         await setSpinButton(daySpinner, String(day).padStart(2, '0'));
       });
+      // 输出日志：spinbutton 生日填写完成。
       log(`步骤 5：生日已填写：${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`);
     }
 
+    // 再次同步隐藏 birthday 字段，确保表单状态一致。
     const hiddenBirthday = document.querySelector('input[name="birthday"]');
+    // 仅在隐藏字段存在时执行同步。
     if (hiddenBirthday) {
+      // 构造标准生日字符串（YYYY-MM-DD）。
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      // 在门控中写入隐藏字段并派发事件通知框架层。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'hidden-sync', label: 'profile-dom-sync' }, async () => {
+        // 更新隐藏字段值。
         hiddenBirthday.value = dateStr;
+        // 触发 input 事件，通知受控表单更新。
         hiddenBirthday.dispatchEvent(new Event('input', { bubbles: true }));
+        // 触发 change 事件，通知提交逻辑可读取新值。
         hiddenBirthday.dispatchEvent(new Event('change', { bubbles: true }));
       });
+      // 输出日志：隐藏生日字段同步完成。
       log(`步骤 5：已设置隐藏生日输入框：${dateStr}`);
     }
+  // 非生日模式且存在年龄输入时，走年龄填写分支。
   } else if (ageInput) {
+    // 年龄不可用时抛错，避免填入空值。
     if (resolvedAge == null || Number.isNaN(Number(resolvedAge))) {
       throw new Error('检测到年龄字段，但未提供年龄数据。');
     }
+    // 填写年龄前的人类化停顿。
     await humanPause(500, 1300);
+    // 通过门控填写年龄。
     await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'fill', label: 'fill-birthday' }, async () => {
       fillInput(ageInput, String(resolvedAge));
     });
+    // 输出日志：年龄填写完成。
     log(`步骤 5：年龄已填写：${resolvedAge}`);
+  // 生日和年龄输入都不存在时，直接报错。
   } else {
     throw new Error('未找到生日或年龄输入项。URL: ' + location.href);
   }
-  // 韩国IP判断勾选框""I agree"
+  // 处理资料页“同意全部条款”复选框（部分地区/场景会出现）。
   const allConsentCheckbox = findStep5AllConsentCheckbox();
 
+  // 仅在复选框存在时执行勾选逻辑。
   if (allConsentCheckbox) {
+    // 若当前未勾选，则尝试自动勾选。
     if (!isStep5CheckboxChecked(allConsentCheckbox)) {
+      // 优先获取 label，便于点击更稳定。
       const checkboxLabel = allConsentCheckbox.closest('label');
+      // 勾选动作前的人类化停顿。
       await humanPause(500, 1500);
+      // 首次勾选尝试：优先点 label，失败再点 checkbox。
       await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'click', label: 'accept-profile-consent' }, async () => {
         if (checkboxLabel && isVisibleElement(checkboxLabel)) {
           simulateClick(checkboxLabel);
@@ -7148,77 +7601,111 @@ async function step5_fillNameBirthday(payload) {
           simulateClick(allConsentCheckbox);
         }
       });
+      // 等待勾选状态回写。
       await sleep(250);
 
+      // 若首次尝试后仍未勾选，执行原生 click 兜底。
       if (!isStep5CheckboxChecked(allConsentCheckbox)) {
         await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'click', label: 'accept-profile-consent-fallback' }, async () => {
           allConsentCheckbox.click();
         });
+        // 等待兜底勾选状态回写。
         await sleep(250);
       }
 
+      // 兜底后仍未勾选则报错，避免误提交。
       if (!isStep5CheckboxChecked(allConsentCheckbox)) {
         throw new Error('未能勾选 “I agree to all of the following” 复选框。');
       }
 
+      // 输出日志：复选框已勾选。
       log('步骤 5：已勾选 “I agree to all of the following”。');
+    // 已勾选则直接记录并跳过。
     } else {
       log('步骤 5：“I agree to all of the following” 已勾选，跳过。');
     }
   }
 
 
+  // 若仅做预填，不执行提交，直接返回预填完成标识。
   if (prefillOnly) {
     log('步骤 4：混合注册页资料已预填，继续填写验证码。', 'info');
     return { prefilled: true };
   }
 
   // 点击“完成帐户创建”按钮
+  // 提交前短暂停顿，避免连击过快。
   await sleep(500);
+  // 优先按专用选择器找提交按钮，不存在则按多语言文案兜底匹配。
   const completeBtn = await waitForStep5SubmitButton(5000)
     || await waitForElementByText('button', /完成|完了|作成|アカウント作成|アカウントを作成|続行|続ける|次へ|同意|create|continue|finish|done|agree/i, 5000).catch(() => null);
+  // 未找到提交按钮则报错终止。
   if (!completeBtn) {
     throw new Error('未找到“完成帐户创建”按钮。URL: ' + location.href);
   }
 
+  // 标记当前是否为年龄输入模式，供完成上报结构使用。
   const isAgeMode = !birthdayMode && Boolean(ageInput);
+  // 年龄模式下写一条提示日志，便于排查流程路径。
   if (isAgeMode) {
     log('步骤 5：当前为年龄输入模式，点击“完成帐户创建”后将等待页面结果。', 'info');
   }
 
+  // 缓存“步骤 5 完成上报”结果，确保只上报一次。
   let reportedCompletionPayload = null;
+  // 定义 once 上报函数，避免多处竞态重复调用 reportComplete。
   function completeStep5Once(extra = {}) {
+    // 若已上报过，直接返回缓存值。
     if (reportedCompletionPayload) {
       return reportedCompletionPayload;
     }
 
+    // 计算步骤 5 直达完成态 payload。
     const completionPayload = getStep5DirectCompletionPayload({
+      // 写入是否年龄模式。
       isAgeMode,
+      // 写入是否由导航开始触发完成。
       navigationStarted: Boolean(extra.navigationStarted),
+      // 写入可选 outcome 结果。
       outcome: extra.outcome || null,
     });
+    // 缓存计算结果，防止重复构建。
     reportedCompletionPayload = completionPayload;
+    // 向工作流上报步骤 5 完成。
     reportComplete(5, completionPayload);
+    // 返回完成 payload。
     return completionPayload;
   }
 
+  // 安装“页面开始跳转即上报完成”的监听器。
   const cleanupNavigationReporter = installStep5NavigationCompletionReporter(completeStep5Once);
 
+  // 点击提交前的人类化停顿。
   await humanPause(500, 1300);
+  // 通过门控触发“完成帐户创建”按钮点击。
   await performOperationWithDelay({ stepKey: 'fill-profile', kind: 'submit', label: 'submit-profile' }, async () => {
     simulateClick(completeBtn);
   });
+  // 输出日志：提交动作已发出，开始等待最终结果。
   log('步骤 5：已点击“完成帐户创建”，正在等待页面跳转、重试页或提交结果。');
 
+  // 捕获等待过程，确保无论成功失败都清理导航监听。
   try {
+    // 等待提交后页面结果（成功/重试/错误）。
     const outcome = await waitForStep5SubmitOutcome();
+    // 成功拿到结果后先清理监听，避免后续重复触发。
     cleanupNavigationReporter();
 
+    // 统一封装并上报完成态。
     const completionPayload = completeStep5Once({ outcome });
+    // 输出日志：步骤 5 结果已确认，准备进入后续步骤。
     log(`步骤 5：资料提交结果已确认（${outcome.state || 'success'}），准备继续后续步骤。`, 'ok');
+    // 返回完成 payload 给调用方。
     return completionPayload;
   } catch (error) {
+    // 出错时也必须清理监听，避免遗留副作用。
     cleanupNavigationReporter();
+    // 继续向上抛错，让上层统一处理。
     throw error;
   }
 }
